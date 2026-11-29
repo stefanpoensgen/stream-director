@@ -19,6 +19,12 @@ const LIVE_MAX_LATENCY_SECONDS = 10;
 const LIVE_CATCH_UP_RATE = 1.1;
 const OFFLINE_RETRY_MS = 30_000;
 const ERROR_RETRY_MS = 5_000;
+// A broadcast that ends without ENDLIST (raid, lost connection) leaves a playlist that never grows
+// again — hls.js keeps reloading it without an error and replays its last seconds in a loop. Progress
+// is therefore new media arriving, not the playback position. Restarting asks usher again: 404 when
+// offline, the new broadcast when the streamer is back.
+const STALL_RESTART_MS = 15_000;
+const STALL_CHECK_INTERVAL_MS = 5_000;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 
@@ -89,11 +95,13 @@ export function createPlayer(
   let volume = 1;
   let retryTimer = null;
   let isDestroyed = false;
+  let lastMediaAt = Date.now();
 
   const desiredLevel = () => (isFocused ? levels.source : levels.tile);
 
   function start() {
     levels = null;
+    markMediaArrived();
     hls = new Hls({
       backBufferLength: BACK_BUFFER_SECONDS,
       liveSyncDuration: LIVE_SYNC_SECONDS,
@@ -106,6 +114,8 @@ export function createPlayer(
       hls.currentLevel = desiredLevel();
       onOnline();
     });
+
+    hls.on(Hls.Events.FRAG_BUFFERED, markMediaArrived);
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (!data.fatal) return;
@@ -147,7 +157,21 @@ export function createPlayer(
     restartAfter(OFFLINE_RETRY_MS);
   }
 
+  function markMediaArrived() {
+    lastMediaAt = Date.now();
+  }
+
+  // Hidden windows throttle timers and loading — only a visible player counts as stalled
+  function restartIfStalled() {
+    if (!hls || document.hidden) return;
+    if (Date.now() - lastMediaAt < STALL_RESTART_MS) return;
+
+    restartAfter(0);
+  }
+
   video.addEventListener('ended', onEnded);
+  document.addEventListener('visibilitychange', markMediaArrived);
+  const stallTimer = setInterval(restartIfStalled, STALL_CHECK_INTERVAL_MS);
 
   start();
 
@@ -192,7 +216,9 @@ export function createPlayer(
     destroy() {
       isDestroyed = true;
       clearTimeout(retryTimer);
+      clearInterval(stallTimer);
       video.removeEventListener('ended', onEnded);
+      document.removeEventListener('visibilitychange', markMediaArrived);
       stop();
       audio.disconnect();
       video.remove();
