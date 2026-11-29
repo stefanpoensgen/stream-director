@@ -31,6 +31,11 @@ const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_DAY = 86_400;
 const ME_COMMAND = '/me ';
+// Typing ":kek" or "@na" lists matching emotes or chatters above the input, like Twitch does
+const EMOTE_SUGGESTION_PREFIX = ':';
+const MENTION_PREFIX = '@';
+const EMOTE_QUERY_MIN_LENGTH = 2; // ":D" and ":P" stay plain text
+const SUGGESTION_LIMIT = 40;
 const PLAIN_EMOTE_NAME = /^\w+$/; // Twitch's old smileys (":)", "<3") are patterns, not names
 const SCOPE_LABELS = { channel: 'Channel', global: 'Global', personal: 'Personal' };
 const GLOBAL_TWITCH_OWNER = 'Global'; // Twitch's own emotes have no owner
@@ -72,6 +77,7 @@ let isFlushScheduled = false;
 
 let reply = null; // the message being replied to
 let completion = null; // ongoing Tab completion: { start, candidates, index, value, cursor }
+let suggestions = null; // open suggestion list: { start, items, index }
 const sentHistory = [];
 let sentHistoryIndex = -1;
 
@@ -129,6 +135,7 @@ function cacheDom() {
   dom.replyCancel = document.getElementById('reply-cancel');
   dom.form = document.getElementById('composer');
   dom.input = document.getElementById('composer-input');
+  dom.suggestions = document.getElementById('suggestions');
   dom.emoteButton = document.getElementById('emote-button');
   dom.emotePicker = document.getElementById('emote-picker');
   dom.emoteSearch = document.getElementById('emote-search');
@@ -571,6 +578,7 @@ function show(channel) {
   shown = channel;
   cancelReply();
   resetCompletion();
+  closeSuggestions();
   // Sending needs the writing connection in the channel; joined once, it stays
   if (channel) writer?.join(channel.login);
 
@@ -943,7 +951,10 @@ function renderRoomModes() {
 function updateComposer() {
   dom.input.disabled = !identity || !shown;
   dom.emoteButton.classList.toggle('hidden', dom.input.disabled);
-  if (dom.input.disabled) closeEmotePicker();
+  if (dom.input.disabled) {
+    closeEmotePicker();
+    closeSuggestions();
+  }
   if (!identity) dom.input.placeholder = 'Log in to Twitch in the main window to chat';
   else dom.input.placeholder = shown ? `Send a message as ${identity.login}` : '';
 }
@@ -979,6 +990,7 @@ function sendMessage() {
   if (sentHistory.length > SENT_HISTORY_LIMIT) sentHistory.shift();
   sentHistoryIndex = -1;
   dom.input.value = '';
+  closeSuggestions();
   cancelReply();
 }
 
@@ -1028,39 +1040,61 @@ function complete(backwards) {
       (completion.index + step + completion.candidates.length) % completion.candidates.length;
   }
 
-  const replacement = `${completion.candidates[completion.index]} `;
-  const end = value.indexOf(' ', completion.start);
-  const rest = end === -1 ? '' : value.slice(end + 1);
-  dom.input.value = value.slice(0, completion.start) + replacement + rest;
-
-  const cursor = completion.start + replacement.length;
-  dom.input.setSelectionRange(cursor, cursor);
+  const cursor = replaceWord(completion.start, completion.candidates[completion.index]);
   completion.value = dom.input.value;
   completion.cursor = cursor;
 }
 
+/** Replaces the word starting at `start` with `text` and a space; returns the new cursor. */
+function replaceWord(start, text) {
+  const { value } = dom.input;
+  const replacement = `${text} `;
+  const end = value.indexOf(' ', start);
+  const rest = end === -1 ? '' : value.slice(end + 1);
+  dom.input.value = value.slice(0, start) + replacement + rest;
+
+  const cursor = start + replacement.length;
+  dom.input.setSelectionRange(cursor, cursor);
+  return cursor;
+}
+
 function completionCandidates(word) {
-  const isMentionWord = word.startsWith('@');
+  const isMentionWord = word.startsWith(MENTION_PREFIX);
   const prefix = (isMentionWord ? word.slice(1) : word).toLowerCase();
-  const startsWithPrefix = (name) => name.toLowerCase().startsWith(prefix);
-  // Most recent first; a localized display name is matched too, but a mention needs the login
-  const chatters = [...shown.chatters]
+  const chatters = matchingChatters(prefix);
+  if (isMentionWord) return chatters.map((name) => `${MENTION_PREFIX}${name}`);
+
+  const emoteNames = sendableEmotes()
+    .map((emote) => emote.name)
+    .filter((name) => name.toLowerCase().startsWith(prefix))
+    .sort(byLengthThenName);
+  return [...new Set([...emoteNames, ...chatters])];
+}
+
+/** Recent chatters by login or display name, most recent first — as a mention needs to name them. */
+function matchingChatters(prefix) {
+  // A localized display name is matched too, but a mention needs the login
+  return [...shown.chatters]
     .reverse()
-    .filter(([login, displayName]) => login.startsWith(prefix) || startsWithPrefix(displayName))
+    .filter(
+      ([login, displayName]) =>
+        login.startsWith(prefix) || displayName.toLowerCase().startsWith(prefix),
+    )
     .map(([login, displayName]) => (displayName.toLowerCase() === login ? displayName : login));
+}
 
-  if (isMentionWord) return chatters.map((name) => `@${name}`);
-
+/** The emotes one can send in the shown channel, one per name: channel, own Twitch, then global. */
+function sendableEmotes() {
   const usable = emotes.usable(shown.roomId);
-  const emoteNames = [
+  const byName = new Map();
+  for (const emote of [
     ...usable.channel,
     ...ownTwitchEmotes.flatMap((set) => set.emotes),
     ...usable.global,
-  ]
-    .map((emote) => emote.name)
-    .filter(startsWithPrefix)
-    .sort(byLengthThenName);
-  return [...new Set([...emoteNames, ...chatters])];
+  ]) {
+    if (!byName.has(emote.name)) byName.set(emote.name, emote);
+  }
+  return [...byName.values()];
 }
 
 /** Shorter names first — "xqc" + Tab should offer xqcL before xqcLongEmoteName. */
@@ -1082,6 +1116,8 @@ function recallSent(direction) {
 }
 
 function handleComposerKey(event) {
+  if (suggestions && handleSuggestionKey(event)) return;
+
   if (event.key === 'Tab') {
     event.preventDefault();
     complete(event.shiftKey);
@@ -1099,6 +1135,125 @@ function handleComposerKey(event) {
     event.preventDefault();
     recallSent(1);
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Suggestions: ":kek" lists matching emotes, "@" recent chatters
+// ═══════════════════════════════════════════════════════════════════
+
+/** Lists what the word at the cursor may become — runs after every edit of the input. */
+function updateSuggestions() {
+  const { value, selectionStart } = dom.input;
+  const start = value.lastIndexOf(' ', selectionStart - 1) + 1;
+  const word = value.slice(start, selectionStart);
+  const items = suggestionsFor(word);
+  if (items.length === 0) {
+    closeSuggestions();
+    return;
+  }
+
+  suggestions = { start, items, index: 0 };
+  renderSuggestions();
+}
+
+/** [{ text, emote? }] for ":query" (emotes) or "@query" (chatters), otherwise none. */
+function suggestionsFor(word) {
+  if (!shown) return [];
+
+  if (word.startsWith(MENTION_PREFIX)) {
+    return matchingChatters(word.slice(1).toLowerCase())
+      .slice(0, SUGGESTION_LIMIT)
+      .map((name) => ({ text: `${MENTION_PREFIX}${name}` }));
+  }
+
+  const query = word.slice(1).toLowerCase();
+  if (!word.startsWith(EMOTE_SUGGESTION_PREFIX) || query.length < EMOTE_QUERY_MIN_LENGTH) return [];
+
+  // Like Twitch: names containing the query, those starting with it first
+  const rank = (emote) => (emote.name.toLowerCase().startsWith(query) ? 0 : 1);
+  return sendableEmotes()
+    .filter((emote) => emote.name.toLowerCase().includes(query))
+    .sort((a, b) => rank(a) - rank(b) || byLengthThenName(a.name, b.name))
+    .slice(0, SUGGESTION_LIMIT)
+    .map((emote) => ({ text: emote.name, emote }));
+}
+
+function renderSuggestions() {
+  dom.suggestions.replaceChildren(...suggestions.items.map(createSuggestionItem));
+  dom.suggestions.scrollTop = 0;
+  dom.suggestions.classList.remove('hidden');
+  highlightSuggestion(0);
+}
+
+function createSuggestionItem({ text, emote }, index) {
+  const item = document.createElement('div');
+  item.className = 'suggestion';
+  item.dataset.index = String(index);
+  item.setAttribute('role', 'option');
+
+  if (emote) {
+    const image = document.createElement('img');
+    image.className = 'suggestion-image';
+    image.alt = '';
+    image.decoding = 'async';
+    image.srcset = emote.srcset;
+    image.src = emote.url;
+    item.append(image);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'suggestion-name';
+  name.textContent = text;
+  item.append(name);
+
+  if (emote) {
+    const source = document.createElement('span');
+    source.className = 'suggestion-source';
+    source.textContent = emote.provider;
+    item.append(source);
+  }
+  return item;
+}
+
+function highlightSuggestion(index) {
+  suggestions.index = index;
+  for (const item of dom.suggestions.children) {
+    item.setAttribute('aria-selected', String(Number(item.dataset.index) === index));
+  }
+  dom.suggestions.children[index].scrollIntoView({ block: 'nearest' });
+}
+
+function acceptSuggestion(index) {
+  const { start, items } = suggestions;
+  closeSuggestions();
+  replaceWord(start, items[index].text);
+}
+
+function closeSuggestions() {
+  suggestions = null;
+  dom.suggestions.classList.add('hidden');
+  dom.suggestions.replaceChildren();
+}
+
+/** ↑/↓ choose, Tab/Enter take the chosen one, Esc closes — true when the key was used. */
+function handleSuggestionKey(event) {
+  const count = suggestions.items.length;
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+
+  if (step) {
+    highlightSuggestion((suggestions.index + step + count) % count);
+  } else if (event.key === 'Tab' || event.key === 'Enter') {
+    acceptSuggestion(suggestions.index);
+  } else if (event.key === 'Escape') {
+    closeSuggestions();
+  } else {
+    // Moving the cursor leaves the word; typing reopens the list via the input event
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) closeSuggestions();
+    return false;
+  }
+
+  event.preventDefault();
+  return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1347,6 +1502,21 @@ function bindEvents() {
 
   dom.replyCancel.addEventListener('click', cancelReply);
   dom.input.addEventListener('keydown', handleComposerKey);
+  dom.input.addEventListener('input', updateSuggestions);
+  dom.input.addEventListener('blur', closeSuggestions);
+  dom.input.addEventListener('pointerdown', closeSuggestions);
+  // Clicking a suggestion must not take the focus from the input (its blur closes the list)
+  dom.suggestions.addEventListener('pointerdown', (event) => event.preventDefault());
+  dom.suggestions.addEventListener('mousemove', (event) => {
+    const item = event.target.closest('.suggestion');
+    if (item && Number(item.dataset.index) !== suggestions?.index) {
+      highlightSuggestion(Number(item.dataset.index));
+    }
+  });
+  dom.suggestions.addEventListener('click', (event) => {
+    const item = event.target.closest('.suggestion');
+    if (item && suggestions) acceptSuggestion(Number(item.dataset.index));
+  });
   dom.form.addEventListener('submit', (event) => {
     event.preventDefault();
     sendMessage();
