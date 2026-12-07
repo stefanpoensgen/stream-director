@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -41,6 +42,8 @@ internal sealed class TwitchClient
         }
         """;
 
+    private const string PlaybackTokenField = "streamPlaybackAccessToken";
+
     private const string LiveStreamFields =
         "id login displayName broadcastSettings { title } stream { viewersCount game { displayName } }";
 
@@ -54,7 +57,9 @@ internal sealed class TwitchClient
 
     private static readonly Regex ChannelNamePattern = new("^[a-z0-9_]{1,25}$");
 
-    private readonly HttpClient _http = new();
+    // Over TLS 1.3, .NET Framework's first request on each new connection to gql.twitch.tv stalls for ~5 s and
+    // gets empty data back (no playback token, so the channel looked offline). TLS 1.2 has neither problem.
+    private readonly HttpClient _http = new(new HttpClientHandler { SslProtocols = SslProtocols.Tls12 });
     private readonly JavaScriptSerializer _json = new();
     private readonly Random _random = new();
 
@@ -330,15 +335,21 @@ internal sealed class TwitchClient
     {
         var body = new { query = PlaybackTokenQuery, variables = new { login = channel } };
 
+        IDictionary data;
         try
         {
-            return (await GqlAsync(body, authToken))["streamPlaybackAccessToken"] as IDictionary;
+            data = await GqlAsync(body, authToken);
         }
         catch (HttpRequestException) when (authToken is not null)
         {
             // An expired login must not break playback — fall back to anonymous (with ads)
-            return (await GqlAsync(body))["streamPlaybackAccessToken"] as IDictionary;
+            data = await GqlAsync(body);
         }
+
+        // An unknown channel gets null; a reply without the field is a Twitch hiccup, not an offline channel
+        if (!data.Contains(PlaybackTokenField)) throw new HttpRequestException("Twitch GQL returned no playback token");
+
+        return data[PlaybackTokenField] as IDictionary;
     }
 
     private async Task<IDictionary> GqlAsync(object body, string? authToken = null)
