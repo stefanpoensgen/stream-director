@@ -11,7 +11,7 @@ StreamDirector shows up to 14 Twitch channels in one 1920×1080 window: one larg
 
 ## Features
 
-- **Multiview** — up to 14 streams, in an L-shaped layout made for a 1920×1080 OBS scene or in a layout that fits your window (also portrait)
+- **Multiview** — up to 14 streams, in a fixed L-shaped layout (e.g. for a 1920×1080 OBS scene) or in a layout that fits your window (also portrait)
 - **Seamless focus switch** — the new focus becomes sharp within ~2 seconds, without picture or sound gaps
 - **Efficient** — tiles play in 360p, only the focus in source quality; no heavy Twitch embeds
 - **Per-channel volume** — streamers differ in loudness; each channel remembers its own volume
@@ -62,27 +62,27 @@ Tips for a clean picture:
 | `M`       | Mute/unmute the focus                     |
 | `F`       | Back to the previously focused channel    |
 | `1` – `4` | How many streams share the focus          |
-| `L`       | Switch between the OBS and viewer layout  |
+| `L`       | Switch between the fixed and fit layout   |
 | `S`       | Show/hide the sidebar                     |
 | `C`       | Open the chat window                      |
 | `F11`     | Fullscreen on/off                         |
 | `Escape`  | Close the import dialog                   |
 
-Buttons in the bottom-left corner: **Menu** / **Hide menu** (channel list), **Chat** (chat of the marked stream in its own window), **1** – **4** (how many streams share the focus, all of them audible), **OBS layout** / **Viewer layout** and **Twitch login** / **Twitch logout**.
+Buttons in the bottom-left corner: **Menu** / **Hide menu** (channel list), **Chat** (chat of the marked stream in its own window), **1** – **4** (how many streams share the focus, all of them audible), **Fixed** / **Fit** (layout) and **Twitch login** / **Twitch logout**.
 
 In the chat window: **☺** opens the emote picker, `Tab` completes emotes and names (`@` for names only), `↑` recalls sent messages, `Ctrl` + mouse wheel scales the text, a click on a name mentions it and **↩** on a message replies to it. Scrolling up pauses the chat.
 
 Hovering the focus shows its name with the resolution actually on screen (e.g. `1080p60`) and its viewers, its volume slider and mute button.
 
-Once the mouse has rested for 3 seconds the corner with the logo and buttons fades out (in the viewer layout the tile names too); moving the mouse brings them back.
+Once the mouse has rested for 3 seconds the corner with the logo and buttons fades out (in the fit layout the tile names too); moving the mouse brings them back.
 
 **Volume** is set per channel and remembered: hover the focus for its slider and mute button, or press `↑`/`↓` and `M`. Muting keeps the volume; changing the volume unmutes.
 
 ## Layout
 
-**OBS layout** (default) is made for capturing: an L shape — up to 7 tiles in the left column, the focus top-right, further tiles in the bottom row, logo and buttons bottom-left. The bottom-left corner stays free for a facecam. On a 1920×1080 window the focus is exactly 1680×945.
+**Fixed** (default) keeps every slot in place, e.g. for capturing in OBS: an L shape — up to 7 tiles in the left column, the focus top-right, further tiles in the bottom row, logo and buttons bottom-left. The bottom-left corner stays free for a facecam. On a 1920×1080 window the focus is exactly 1680×945.
 
-**Viewer layout** (`L`) is for watching on your own screen: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
+**Fit** (`L`) is for watching on your own screen: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
 
 **Ultrawide** windows (wider than about 2.1:1, e.g. 3440×1440 in fullscreen) use the same layout in both modes: the focus in the middle at full height, tiles alternating left and right of it, logo and buttons at the bottom of the left column.
 

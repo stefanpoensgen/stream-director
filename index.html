@@ -64,13 +64,26 @@
             <button class="chat-btn" id="chat-btn" title="Open chat for focused channel (C)">
               Chat
             </button>
-            <div class="view-switch" id="view-switch">
+            <div class="segmented" id="view-switch">
               <button data-view-size="1" title="One stream in focus (1)">1</button>
               <button data-view-size="2" title="Two streams in focus (2)">2</button>
               <button data-view-size="3" title="Three streams in focus (3)">3</button>
               <button data-view-size="4" title="Four streams in focus (4)">4</button>
             </div>
-            <button class="layout-toggle" id="layout-toggle"></button>
+            <div class="segmented" id="layout-switch">
+              <button
+                data-layout-mode="fixed"
+                title="Fixed L shape: tiles left and below, bottom-left corner free — e.g. for a 1920×1080 OBS scene (L)"
+              >
+                Fixed
+              </button>
+              <button
+                data-layout-mode="fit"
+                title="Fits the window: the largest focus picture, tiles below or beside it — also portrait (L)"
+              >
+                Fit
+              </button>
+            </div>
             <button
               class="twitch-login-btn"
               id="twitch-login"

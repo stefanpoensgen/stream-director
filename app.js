@@ -11,9 +11,11 @@ const STORAGE_KEY = 'stream-director';
 const DEFAULT_MAX_PLAYERS = 14;
 // How many streams share the focus area (1 to 4)
 const VIEW_SIZES = [1, 2, 3, 4];
-// 'obs' keeps the L shape a 1920×1080 OBS scene is made for, 'viewer' fits the window
-const LAYOUT_MODES = ['obs', 'viewer'];
-const DEFAULT_LAYOUT_MODE = 'obs';
+// 'fixed' keeps the L shape (made for a 1920×1080 OBS scene), 'fit' fits the window
+const LAYOUT_MODES = ['fixed', 'fit'];
+const DEFAULT_LAYOUT_MODE = 'fixed';
+// Layout modes as older versions saved them
+const LEGACY_LAYOUT_MODES = { obs: 'fixed', viewer: 'fit' };
 // Drag & drop payload: the dragged channel (own type, so dropped text or files are ignored)
 const DRAG_TYPE = 'application/x-stream-director-channel';
 const LIVE_CHECK_INTERVAL_MS = 60_000;
@@ -24,9 +26,9 @@ const RESET_WINDOW_MESSAGE = 'reset-window-size';
 const WIDE_ASPECT_RATIO = 2.1;
 const VIDEO_ASPECT_RATIO = 16 / 9;
 const GRID_GAP_PX = 4;
-// Viewer layout: the tile strip is never narrower than the L shape's tiles
-const VIEWER_TILE_MIN_WIDTH_PX = 240;
-// Viewer layout: focus pictures this close in size count as equal — then the bigger tiles win
+// Fit layout: the tile strip is never narrower than the L shape's tiles
+const FIT_TILE_MIN_WIDTH_PX = 240;
+// Fit layout: focus pictures this close in size count as equal — then the bigger tiles win
 const FOCUS_SIZE_TOLERANCE_PX = 1;
 const DEFAULT_VOLUME = 1;
 // ↑/↓ move the volume by one percent, with Shift by this much
@@ -34,7 +36,7 @@ const VOLUME_COARSE_STEP_PERCENT = 5;
 const VOLUME_OSD_DURATION_MS = 1200;
 // The mark outline shows this long after the mark moved (and while the mouse is over the streams)
 const MARK_FLASH_DURATION_MS = 1200;
-// Corner buttons (and tile labels in the viewer layout) hide after the mouse rested this long
+// Corner buttons (and tile labels in the fit layout) hide after the mouse rested this long
 const IDLE_HIDE_DELAY_MS = 3000;
 const SPEAKER_ICON = '\u{1F50A}';
 const MUTED_ICON = '\u{1F507}';
@@ -85,7 +87,7 @@ function cacheDom() {
   dom.addChannelInput = document.getElementById('add-channel-input');
   dom.twitchLogin = document.getElementById('twitch-login');
   dom.branding = document.getElementById('branding');
-  dom.layoutToggle = document.getElementById('layout-toggle');
+  dom.layoutSwitch = document.getElementById('layout-switch');
   dom.chatBtn = document.getElementById('chat-btn');
   dom.importBtn = document.getElementById('import-btn');
   dom.resetWindow = document.getElementById('reset-window');
@@ -106,7 +108,7 @@ function init() {
   restoreState();
   applySidebarState();
   syncViewSwitch();
-  syncLayoutToggle();
+  syncLayoutSwitch();
   trackIdle();
 
   renderSidebar();
@@ -244,9 +246,8 @@ function restoreState() {
     state.focusGroup = restoreFocusGroup(knownNames(data.focusGroup));
     state.lastFocus = valid.has(data.lastFocus) ? data.lastFocus : null;
     state.sidebarCollapsed = data.sidebarCollapsed === true;
-    state.layoutMode = LAYOUT_MODES.includes(data.layoutMode)
-      ? data.layoutMode
-      : DEFAULT_LAYOUT_MODE;
+    const layoutMode = LEGACY_LAYOUT_MODES[data.layoutMode] ?? data.layoutMode;
+    state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : DEFAULT_LAYOUT_MODE;
 
     // Trim live set to max
     while (state.liveSet.size > DEFAULT_MAX_PLAYERS) {
@@ -903,22 +904,24 @@ function applySidebarState() {
 // Layout Mode
 // ═══════════════════════════════════════════════════════════════════
 
-function toggleLayoutMode() {
-  state.layoutMode = state.layoutMode === 'obs' ? 'viewer' : 'obs';
-  syncLayoutToggle();
+function setLayoutMode(mode) {
+  if (mode === state.layoutMode) return;
+
+  state.layoutMode = mode;
+  syncLayoutSwitch();
   updateGridLayout();
   saveState();
 }
 
-function syncLayoutToggle() {
-  const isObs = state.layoutMode === 'obs';
+function toggleLayoutMode() {
+  setLayoutMode(state.layoutMode === 'fixed' ? 'fit' : 'fixed');
+}
 
-  // The button names the current layout; the title says what a click switches to
-  dom.layoutToggle.textContent = isObs ? 'OBS layout' : 'Viewer layout';
-  dom.layoutToggle.title = isObs
-    ? 'L shape for a 1920×1080 OBS scene — switch to a layout that fits the window (L)'
-    : 'Fits the window — switch to the L shape for a 1920×1080 OBS scene (L)';
-  dom.app.classList.toggle('layout-viewer', !isObs);
+function syncLayoutSwitch() {
+  for (const button of dom.layoutSwitch.children) {
+    button.classList.toggle('is-active', button.dataset.layoutMode === state.layoutMode);
+  }
+  dom.app.classList.toggle('layout-fit', state.layoutMode === 'fit');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -944,8 +947,8 @@ function trackIdle() {
 // ═══════════════════════════════════════════════════════════════════
 
 /**
- * Update CSS Grid layout. Wide content (see WIDE_ASPECT_RATIO) uses layoutWide(), viewer
- * mode layoutViewer(); everything else the L-shape arrangement made for 1920×1080 OBS capture:
+ * Update CSS Grid layout. Wide content (see WIDE_ASPECT_RATIO) uses layoutWide(), the fit
+ * layout layoutFit(); everything else the fixed L shape (made for 1920×1080 OBS capture):
  *
  * - Left column:  240px wide, full height, tiles stacked vertically
  * - Focus:        remaining width × 945px (16:9), top-right area
@@ -1022,8 +1025,8 @@ function placeGrid(focusNames, tileNames) {
     return;
   }
 
-  if (state.layoutMode === 'viewer') {
-    layoutViewer(focusNames, tileNames);
+  if (state.layoutMode === 'fit') {
+    layoutFit(focusNames, tileNames);
     return;
   }
 
@@ -1117,13 +1120,13 @@ function layoutWide(focusNames, tileNames) {
 }
 
 /**
- * Viewer mode: the focus gets the largest 16:9 picture the window allows; the tiles and the
+ * Fit layout: the focus gets the largest 16:9 picture the window allows; the tiles and the
  * branding (their last cell, bottom-left) form a strip below or left of it — whichever leaves
  * the focus bigger. On a portrait window that is a strip of big tiles below a full-width focus.
  */
-function layoutViewer(focusNames, tileNames) {
+function layoutFit(focusNames, tileNames) {
   const { clientWidth: width, clientHeight: height } = dom.content;
-  const strip = chooseViewerStrip(width, height, tileNames.length + 1, focusNames.length);
+  const strip = chooseFitStrip(width, height, tileNames.length + 1, focusNames.length);
   const { columns, rows } = strip;
 
   if (strip.side === 'bottom') {
@@ -1162,18 +1165,18 @@ function layoutViewer(focusNames, tileNames) {
 /**
  * Where the tile strip goes and how its `cellCount` 16:9 cells are arranged: below the focus
  * (full-width rows) or left of it (full-height columns), tiles never narrower than
- * VIEWER_TILE_MIN_WIDTH_PX. The arrangement whose remaining area shows the `focusCount` focus
+ * FIT_TILE_MIN_WIDTH_PX. The arrangement whose remaining area shows the `focusCount` focus
  * streams widest wins; among equal ones the biggest tiles (a portrait window has height to
  * spare below the focus).
  */
-function chooseViewerStrip(width, height, cellCount, focusCount) {
+function chooseFitStrip(width, height, cellCount, focusCount) {
   const candidates = [];
   const fitting = (extent, cellExtent) =>
     Math.max(1, Math.floor((extent + GRID_GAP_PX) / (cellExtent + GRID_GAP_PX)));
   const pictureWidth = (areaWidth, areaHeight) =>
     focusPictureWidth(areaWidth, areaHeight, chooseFocusSplit(areaWidth, areaHeight, focusCount));
 
-  const maxColumns = fitting(width, VIEWER_TILE_MIN_WIDTH_PX);
+  const maxColumns = fitting(width, FIT_TILE_MIN_WIDTH_PX);
   for (let columns = 1; columns <= maxColumns; columns++) {
     const tileWidth = Math.floor((width - (columns - 1) * GRID_GAP_PX) / columns);
     const tileHeight = Math.floor(tileWidth / VIDEO_ASPECT_RATIO);
@@ -1183,7 +1186,7 @@ function chooseViewerStrip(width, height, cellCount, focusCount) {
     candidates.push({ side: 'bottom', columns, rows, tileWidth, tileHeight, focusWidth });
   }
 
-  const maxRows = fitting(height, VIEWER_TILE_MIN_WIDTH_PX / VIDEO_ASPECT_RATIO);
+  const maxRows = fitting(height, FIT_TILE_MIN_WIDTH_PX / VIDEO_ASPECT_RATIO);
   for (let rows = 1; rows <= maxRows; rows++) {
     const tileHeight = Math.floor((height - (rows - 1) * GRID_GAP_PX) / rows);
     const tileWidth = Math.floor(tileHeight * VIDEO_ASPECT_RATIO);
@@ -1724,7 +1727,10 @@ function bindEvents() {
   chatSync.addEventListener('message', ({ data }) => {
     if (data?.type === CHAT_SYNC_TYPES.hello) publishChatState({ force: true });
   });
-  dom.layoutToggle.addEventListener('click', toggleLayoutMode);
+  dom.layoutSwitch.addEventListener('click', (event) => {
+    const mode = event.target.closest('[data-layout-mode]')?.dataset.layoutMode;
+    if (LAYOUT_MODES.includes(mode)) setLayoutMode(mode);
+  });
   dom.viewSwitch.addEventListener('click', (event) => {
     const size = Number(event.target.closest('[data-view-size]')?.dataset.viewSize);
     if (VIEW_SIZES.includes(size)) setViewSize(size);

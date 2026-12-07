@@ -99,10 +99,9 @@ ul {
   color: var(--text);
 }
 
-/* ─── Branding Buttons (Menu + Chat + Layout + Login) ────────────── */
+/* ─── Branding Buttons (Menu + Chat + Login) ────────────────────── */
 .sidebar-toggle,
 .chat-btn,
-.layout-toggle,
 .twitch-login-btn {
   padding: 4px 12px;
   font-size: 12px;
@@ -118,8 +117,7 @@ ul {
 }
 
 .sidebar-toggle:hover,
-.chat-btn:hover,
-.layout-toggle:hover {
+.chat-btn:hover {
   color: var(--accent-text);
   background: var(--surface-hover);
 }
@@ -129,12 +127,12 @@ ul {
   border-color: var(--marker);
 }
 
-/* View switch: how many streams share the focus */
-.view-switch {
+/* Segmented switches: how many streams share the focus, which layout */
+.segmented {
   display: flex;
 }
 
-.view-switch button {
+.segmented button {
   padding: 4px 9px;
   font-size: 12px;
   font-weight: 600;
@@ -147,24 +145,24 @@ ul {
     background var(--transition);
 }
 
-.view-switch button:first-child {
+.segmented button:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-.view-switch button:last-child {
+.segmented button:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
-.view-switch button + button {
+.segmented button + button {
   margin-left: -1px;
 }
 
-.view-switch button:hover {
+.segmented button:hover {
   color: var(--accent-text);
   background: var(--surface-hover);
 }
 
-.view-switch button.is-active {
+.segmented button.is-active {
   position: relative; /* the accent border above the neighbours' */
   color: var(--marker);
   border-color: var(--marker);
@@ -780,8 +778,8 @@ ul {
   color: var(--text-dim); /* always visible at the same spot */
 }
 
-/* Viewer layout only: an OBS audience needs the names to tell the tiles apart */
-.app.is-idle.layout-viewer .player-slot.is-tile .player-label {
+/* Fit layout only: in the fixed one (e.g. captured by OBS) the audience needs the names to tell the tiles apart */
+.app.is-idle.layout-fit .player-slot.is-tile .player-label {
   opacity: 0;
 }
 
