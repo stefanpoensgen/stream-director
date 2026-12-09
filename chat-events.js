@@ -20,14 +20,21 @@ const RECONNECT_MAX_DELAY_MS = 30_000;
 const RESULT_LINGER_MS = 60_000;
 const MS_PER_SECOND = 1000;
 
-const EMPTY_STATE = Object.freeze({ poll: null, prediction: null, pin: null, hypeTrain: null });
+// endedTrainId: the last train Twitch reported as ended — it sends progress for it even after that
+const EMPTY_STATE = Object.freeze({
+  poll: null,
+  prediction: null,
+  pin: null,
+  hypeTrain: null,
+  endedTrainId: null,
+});
 
 // ─── Normalized events ─────────────────────────────────────────────
 // poll:       { id, title, status, isShown, startedAt, endsAt, endedAt, choices: [{ id, title, votes }], totalVotes }
 // prediction: { id, title, status, isShown, startedAt, locksAt, endedAt, outcomes: [{ id, title, points, users }],
 //               winnerId }
 // pin:        { id, text, sender, color, endsAt, updatedAt }
-// hypeTrain:  { level, value, goal, expiresAt }
+// hypeTrain:  { id, level, value, goal, expiresAt }
 // Times are epoch milliseconds (null: open-ended).
 
 // Status order of a poll and a prediction: an update never moves an event back. Statuses not listed
@@ -88,15 +95,28 @@ function newerPrediction(current, candidate) {
     : candidate;
 }
 
-/** A running train only moves forward; a new one can only start after it ended or expired. */
+/**
+ * A train only moves forward. Another train expires later — one starts only after the previous
+ * one ended, so an earlier expiry marks an update of the previous train.
+ */
 function newerHypeTrain(current, candidate) {
   if (!current || !candidate) return candidate;
+  if (current.id !== candidate.id) {
+    return (candidate.expiresAt ?? 0) < (current.expiresAt ?? 0) ? current : candidate;
+  }
 
   const isBehind =
     candidate.level < current.level ||
     (candidate.level === current.level && candidate.value < current.value);
 
   return isBehind ? current : candidate;
+}
+
+function withHypeTrain(state, train) {
+  if (train?.id && train.id === state.endedTrainId) return state;
+
+  const hypeTrain = newerHypeTrain(state.hypeTrain, train);
+  return hypeTrain === state.hypeTrain ? state : { ...state, hypeTrain };
 }
 
 /** Another pin replaces the shown one only when it was pinned or changed later. */
@@ -234,6 +254,7 @@ function hypeTrainFromSnapshot(execution) {
 
   const { progress } = execution;
   return {
+    id: execution.id,
     level: progress?.level?.value ?? 1,
     value: progress?.progression ?? 0,
     goal: progress?.goal ?? 0,
@@ -241,9 +262,10 @@ function hypeTrainFromSnapshot(execution) {
   };
 }
 
-/** Progression and level-up events: progress within the level, seconds left. */
-function hypeTrainFromProgress(progress, expiresAt) {
+/** Progression and level-up events: progress within the level. */
+function hypeTrainFromProgress(id, progress, expiresAt) {
   return {
+    id,
     level: progress?.level?.value ?? 1,
     value: progress?.value ?? 0,
     goal: progress?.goal ?? 0,
@@ -288,21 +310,27 @@ export function applyNotification(state, kind, payload, now = Date.now()) {
     case 'hypeTrain':
       switch (type) {
         case 'hype-train-start':
-          return {
-            ...state,
-            hypeTrain: newerHypeTrain(state.hypeTrain, hypeTrainFromSnapshot(data)),
-          };
+          return withHypeTrain(state, hypeTrainFromSnapshot(data));
         case 'hype-train-progression': {
-          const expiresAt = now + (data.progress?.remaining_seconds ?? 0) * MS_PER_SECOND;
-          const train = hypeTrainFromProgress(data.progress, expiresAt);
-          return { ...state, hypeTrain: newerHypeTrain(state.hypeTrain, train) };
+          const expiresAt =
+            epochOf(data.expires_at) ??
+            now + (data.progress?.remaining_seconds ?? 0) * MS_PER_SECOND;
+          return withHypeTrain(state, hypeTrainFromProgress(data.id, data.progress, expiresAt));
         }
         case 'hype-train-level-up': {
-          const train = hypeTrainFromProgress(data.progress, data.time_to_expire ?? null);
-          return { ...state, hypeTrain: newerHypeTrain(state.hypeTrain, train) };
+          const train = hypeTrainFromProgress(
+            data.hype_train?.id,
+            data.progress,
+            data.time_to_expire ?? null, // epoch milliseconds
+          );
+          return withHypeTrain(state, train);
         }
         case 'hype-train-end':
-          return { ...state, hypeTrain: null };
+          return {
+            ...state,
+            hypeTrain: state.hypeTrain?.id === data?.id || !data?.id ? null : state.hypeTrain,
+            endedTrainId: data?.id ?? state.endedTrainId,
+          };
         default:
           return state; // approaching, conductor updates: not the train's state
       }
@@ -345,6 +373,7 @@ export function expire(state, now = Date.now()) {
     prediction: isOver(state.prediction, lingerEnd(state.prediction)) ? null : state.prediction,
     pin: isOver(state.pin, state.pin?.endsAt) ? null : state.pin,
     hypeTrain: isOver(state.hypeTrain, state.hypeTrain?.expiresAt) ? null : state.hypeTrain,
+    endedTrainId: state.endedTrainId,
   };
   const changed = Object.keys(next).some((key) => next[key] !== state[key]);
 

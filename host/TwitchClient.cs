@@ -39,7 +39,7 @@ internal sealed class TwitchClient
     private const string PinnedFields =
         "channel { pinnedChatMessages(first: 1) { edges { node { id endsAt updatedAt pinnedMessage { content { text } sender { displayName chatColor } } } } } }";
     private const string HypeTrainFields =
-        "channel { hypeTrain { execution { expiresAt endedAt progress { goal progression level { value } } } } }";
+        "channel { hypeTrain { execution { id expiresAt endedAt progress { goal progression level { value } } } } }";
     private const int AvatarWidth = 70; // profileImageURL only accepts Twitch's fixed sizes (28, 50, 70, 150, 300, 600)
 
     private const string PlaybackTokenQuery = """
