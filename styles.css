@@ -749,6 +749,10 @@ ul {
   position: absolute;
   bottom: 8px;
   left: 8px;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 16px);
+  white-space: nowrap;
   padding: 3px 10px;
   background: rgba(0, 0, 0, 0.75);
   font-size: 13px;
@@ -762,11 +766,11 @@ ul {
 }
 
 .player-avatar {
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
   margin: -3px 7px -3px -6px;
   border-radius: 50%;
-  vertical-align: middle;
 }
 
 .player-avatar.is-missing {
@@ -841,13 +845,33 @@ ul {
   font-variant-numeric: tabular-nums;
 }
 
+.player-stream-info,
 .player-details {
   font-weight: 600;
   color: var(--text-dim);
+  white-space: pre; /* keeps the space before " · ", flex items would drop it */
 }
 
-.player-slot.is-tile .player-details {
+/* Name, category and title shorten with "…" so the viewers stay visible */
+.player-name,
+.player-stream-info {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Category and title give way first, the name only when they are gone */
+.player-stream-info {
+  flex-shrink: 1000;
+}
+
+/* Too narrow for a title: tiles keep name and viewers */
+.player-slot.is-tile .player-stream-info {
   display: none;
+}
+
+.player-details {
+  flex-shrink: 0;
 }
 
 /* ─── Quality Debug Badge (dev mode) ─────────────────────────────── */

@@ -63,7 +63,7 @@ const state = {
 // One audio relay for all players, created in init() (null outside the WebView2 host)
 let audioRelay = null;
 
-// Maps channel name → { container, player, details, volumeOsd, volumeControl, qualityBadge: HTMLElement|null }
+// Maps channel name → { container, player, streamInfo, details, volumeOsd, volumeControl, qualityBadge: HTMLElement|null }
 const players = new Map();
 
 // Tracks which channels are actually streaming
@@ -124,7 +124,7 @@ function init() {
   refreshFollowedLive();
   setInterval(refreshFollowedLive, LIVE_CHECK_INTERVAL_MS);
 
-  setInterval(updateFocusDetails, RESOLUTION_REFRESH_MS);
+  setInterval(updatePlayerDetails, RESOLUTION_REFRESH_MS);
   if (IS_DEV) {
     setInterval(updateQualityBadges, QUALITY_BADGE_INTERVAL_MS);
   }
@@ -1299,6 +1299,7 @@ function syncPlayers() {
 
   // 4. Update grid layout (stale containers are hidden, won't affect layout)
   updateGridLayout();
+  updatePlayerDetails();
 
   // 5. Remove stale containers from DOM after grid is stable
   for (const el of staleContainers) {
@@ -1335,11 +1336,17 @@ function createPlayerSlot(name) {
   // Label overlay
   const label = document.createElement('div');
   label.className = 'player-label';
-  label.append(createAvatar(name, 'player-avatar'), name);
-  // Resolution and viewers, shown with the name while hovering the focus (see updateFocusDetails)
+  const nameText = document.createElement('span');
+  nameText.className = 'player-name';
+  nameText.textContent = name;
+  label.append(createAvatar(name, 'player-avatar'), nameText);
+  // Viewers — on the focus also category, title, Stream Together partners and resolution
+  // (see updatePlayerDetails)
+  const streamInfo = document.createElement('span');
+  streamInfo.className = 'player-stream-info';
   const details = document.createElement('span');
   details.className = 'player-details';
-  label.appendChild(details);
+  label.append(streamInfo, details);
   container.appendChild(label);
 
   // Offline badge
@@ -1406,7 +1413,15 @@ function createPlayerSlot(name) {
 
   player.setVolume(getAudibleVolume(name));
 
-  players.set(name, { container, player, details, volumeOsd, volumeControl, qualityBadge });
+  players.set(name, {
+    container,
+    player,
+    streamInfo,
+    details,
+    volumeOsd,
+    volumeControl,
+    qualityBadge,
+  });
   syncVolumeControls(name);
 }
 
@@ -1467,25 +1482,45 @@ function getListAvatar(name) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// Resolution on the focus label + quality debug badge (dev mode)
+// Stream info on the player labels + quality debug badge (dev mode)
 // ═══════════════════════════════════════════════════════════════════
 
-/**
- * The focus label shows the rendition on screen (it changes from 360p to source after a
- * switch) and the viewers from the last live check.
- */
-function updateFocusDetails() {
-  for (const name of state.focusGroup) {
-    const entry = players.get(name);
-    if (!entry) continue;
+/** " · part · part" — the parts that exist, each after a separator. */
+function joinLabelParts(parts) {
+  return parts
+    .filter(Boolean)
+    .map((part) => ` · ${part}`)
+    .join('');
+}
 
-    const viewers = findLiveStream(name)?.viewers;
-    const parts = [entry.player.resolutionLabel(), viewers != null && formatViewers(viewers)];
-    entry.details.textContent = parts
-      .filter(Boolean)
-      .map((part) => ` · ${part}`)
-      .join('');
+/**
+ * Every label shows the viewers from the last live check. The focus label, visible while
+ * hovering, also shows what the channel list's tooltip shows (category, title, Stream Together
+ * partners) and the rendition on screen (it changes from 360p to source after a switch).
+ */
+function updatePlayerDetails() {
+  for (const [name, entry] of players) {
+    const stream = findLiveStream(name);
+    const partners = stream?.liveWith?.map((partner) => partner.displayName).join(', ');
+    const isFocus = state.focusGroup.includes(name);
+
+    setTextIfChanged(
+      entry.streamInfo,
+      joinLabelParts([stream?.game, stream?.title, partners && `with ${partners}`]),
+    );
+    setTextIfChanged(
+      entry.details,
+      joinLabelParts([
+        isFocus && entry.player.resolutionLabel(),
+        stream?.viewers != null && formatViewers(stream.viewers),
+      ]),
+    );
   }
+}
+
+/** Runs every second — writing the same text would still make the label lay out again. */
+function setTextIfChanged(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 function updateQualityBadges() {
