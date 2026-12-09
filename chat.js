@@ -11,6 +11,8 @@ import {
   saveAlertSettings,
 } from './chat-alerts.js';
 import { createEmoteRegistry, PROVIDERS, twitchEmote } from './chat-emotes.js';
+import { createEventFeed } from './chat-events.js';
+import { renderChannelEvents, updateCountdowns } from './chat-events-view.js';
 import { IrcConnection, parseIrcLine } from './chat-irc.js';
 import {
   applySevenTvStyle,
@@ -66,6 +68,7 @@ const MS_PER_DAY = 86_400_000;
 const DAYS_PER_MONTH = 30.44;
 const MONTHS_PER_YEAR = 12;
 const IDENTITY_RETRY_BASE_DELAY_MS = 5000;
+const EVENTS_CLOCK_MS = 1000; // countdowns of the channel events
 const IDENTITY_RETRY_MAX_DELAY_MS = 60_000;
 
 const dom = {};
@@ -105,6 +108,18 @@ let completion = null; // ongoing Tab completion: { start, candidates, index, va
 let suggestions = null; // open suggestion list: { start, items, index }
 const sentHistory = [];
 let sentHistoryIndex = -1;
+
+// Poll, prediction, pinned message and hype train of the shown channel, above the messages
+let channelEvents = null;
+let isEventsRenderScheduled = false;
+const eventsView = { expanded: new Set(), dismissedPins: new Set() };
+const eventFeed = createEventFeed({
+  loadSnapshot: (login) => fetchChatApi(`/api/chat/events/${login}`),
+  onChange: (state) => {
+    channelEvents = state;
+    scheduleEventsRender();
+  },
+});
 
 let alertSettings = loadAlertSettings();
 let highlightPattern = createHighlightPattern(alertSettings.words);
@@ -159,6 +174,7 @@ function cacheDom() {
   dom.highlightWords = document.getElementById('highlight-words');
   dom.alertSound = document.getElementById('alert-sound');
   dom.status = document.getElementById('chat-status');
+  dom.events = document.getElementById('channel-events');
   dom.scroller = document.getElementById('messages');
   dom.list = document.getElementById('message-list');
   dom.empty = document.getElementById('chat-empty');
@@ -256,6 +272,7 @@ function learnRoomId(channel, roomId) {
 
   channel.roomId = roomId;
   cosmetics.watchChannel(roomId);
+  if (channel === shown) followChannelEvents();
   emotes.loadChannel(roomId).then(() => {
     if (isCurrent(channel)) invalidate(channel);
   });
@@ -906,11 +923,73 @@ function show(channel) {
 
   closeEmotePicker();
   closeUserCard();
+  eventsView.expanded.clear();
+  followChannelEvents();
   renderHeader();
   updateComposer();
   renderAll();
   // Cached messages were rendered before newer 7TV cosmetics of their senders arrived
   restyleAuthors(null);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Channel events
+// ═══════════════════════════════════════════════════════════════════
+
+/** Hermes topics are per room ID, which the shown channel may not have yet. */
+function followChannelEvents() {
+  if (shown?.roomId) eventFeed.watch(shown.login, shown.roomId);
+  else eventFeed.stop();
+}
+
+function scheduleEventsRender() {
+  if (isEventsRenderScheduled) return;
+
+  isEventsRenderScheduled = true;
+  requestAnimationFrame(() => {
+    isEventsRenderScheduled = false;
+    renderEvents();
+  });
+}
+
+function renderEvents() {
+  // The banners are redrawn: keyboard focus moves to the same control in the new ones
+  const focused = dom.events.contains(document.activeElement)
+    ? focusKey(document.activeElement)
+    : null;
+
+  renderChannelEvents(dom.events, channelEvents ?? {}, eventsView);
+
+  if (focused) dom.events.querySelector(focused)?.focus();
+}
+
+function focusKey(element) {
+  if (element.dataset.eventKey) return `[data-event-key="${CSS.escape(element.dataset.eventKey)}"]`;
+  if (element.dataset.dismissPin)
+    return `[data-dismiss-pin="${CSS.escape(element.dataset.dismissPin)}"]`;
+
+  return null;
+}
+
+function handleEventsClick(event) {
+  const dismiss = event.target.closest('[data-dismiss-pin]');
+  if (dismiss) {
+    eventsView.dismissedPins.add(dismiss.dataset.dismissPin);
+    renderEvents();
+    return;
+  }
+
+  const summary = event.target.closest('[data-event-key]');
+  if (!summary) return;
+
+  const key = summary.dataset.eventKey;
+  if (!eventsView.expanded.delete(key)) eventsView.expanded.add(key);
+  renderEvents();
+}
+
+function tickEvents() {
+  eventFeed.tick();
+  if (!dom.events.classList.contains('hidden')) updateCountdowns(dom.events);
 }
 
 function renderContext(channel) {
@@ -1779,6 +1858,8 @@ function hideEmoteCard() {
 
 function bindEvents() {
   dom.scroller.addEventListener('scroll', handleScroll, { passive: true });
+  dom.events.addEventListener('click', handleEventsClick);
+  setInterval(tickEvents, EVENTS_CLOCK_MS);
   dom.resume.addEventListener('click', () => setPinned(true));
 
   // Late-loading emotes and window resizes change the height — stay at the bottom when pinned

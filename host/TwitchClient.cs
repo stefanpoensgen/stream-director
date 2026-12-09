@@ -32,6 +32,14 @@ internal sealed class TwitchClient
     private const string UsherUrl = "https://usher.ttvnw.net/api/channel/hls";
     public const int UserBatchSize = 100; // users(logins:) and users(ids:) take at most 100 each
     private const int MaxConnectionsPerServer = 16;
+    private const string PollFields =
+        "viewablePoll { id title status startedAt endedAt remainingDurationMilliseconds choices { id title votes { total } } votes { total } }";
+    private const string PredictionFields =
+        "channel { activePredictionEvents { id title status createdAt endedAt predictionWindowSeconds winningOutcome { id } outcomes { id title totalPoints totalUsers } } }";
+    private const string PinnedFields =
+        "channel { pinnedChatMessages(first: 1) { edges { node { id endsAt updatedAt pinnedMessage { content { text } sender { displayName chatColor } } } } } }";
+    private const string HypeTrainFields =
+        "channel { hypeTrain { execution { expiresAt endedAt progress { goal progression level { value } } } } }";
     private const int AvatarWidth = 70; // profileImageURL only accepts Twitch's fixed sizes (28, 50, 70, 150, 300, 600)
 
     private const string PlaybackTokenQuery = """
@@ -286,6 +294,40 @@ internal sealed class TwitchClient
             avatar = user["profileImageURL"] as string,
             description = user["description"] as string ?? "",
         };
+    }
+
+    /// <summary>
+    /// Poll, predictions, pinned message and hype train of a channel, for the events bar above the chat (live
+    /// updates come over Hermes in the page). Each part is its own request — Twitch fails single fields with a
+    /// "service error" — and a part that failed is left out, so the page keeps what it has for it.
+    /// </summary>
+    public async Task<Dictionary<string, object?>> FetchChannelEventsAsync(string login)
+    {
+        async Task<KeyValuePair<string, object?>?> FetchPart(string name, string fields, Func<IDictionary, object?> select)
+        {
+            try
+            {
+                var data = await GqlAsync(new
+                {
+                    query = $"query($login: String!) {{ user(login: $login) {{ {fields} }} }}",
+                    variables = new { login },
+                });
+
+                return new(name, data["user"] is IDictionary user ? select(user) : null);
+            }
+            catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
+            {
+                return null;
+            }
+        }
+
+        var parts = await Task.WhenAll(
+            FetchPart("poll", PollFields, user => user["viewablePoll"]),
+            FetchPart("predictions", PredictionFields, user => (user["channel"] as IDictionary)?["activePredictionEvents"]),
+            FetchPart("pinned", PinnedFields, user => (user["channel"] as IDictionary)?["pinnedChatMessages"]),
+            FetchPart("hypeTrain", HypeTrainFields, user => (user["channel"] as IDictionary)?["hypeTrain"]));
+
+        return parts.OfType<KeyValuePair<string, object?>>().ToDictionary(part => part.Key, part => part.Value);
     }
 
     /// <summary>The login name the auth token belongs to — the chat needs it as IRC nickname.</summary>

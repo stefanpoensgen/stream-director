@@ -172,6 +172,157 @@ button {
   background: var(--surface);
 }
 
+/* ─── Channel events ─────────────────────────────────────────────── *
+ * Poll, prediction, pinned message and hype train: one line each, a click shows the details. */
+.channel-events {
+  display: flex;
+  flex-direction: column;
+  max-height: 45%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.channel-events.hidden {
+  display: none;
+}
+
+.event-banner {
+  position: relative;
+  padding: 5px var(--chat-padding);
+}
+
+.event-banner + .event-banner {
+  border-top: 1px solid var(--surface-hover);
+}
+
+.event-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+
+button.event-summary:hover .event-title {
+  color: var(--accent-text);
+}
+
+.event-banner:has(.event-dismiss) .event-summary {
+  padding-right: 18px;
+}
+
+.event-label {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.is-hype-train .event-label {
+  color: var(--twitch);
+}
+
+.event-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color var(--transition);
+}
+
+.event-meta {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-dismiss {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  color: var(--text-dim);
+  border-radius: var(--radius);
+}
+
+.event-dismiss:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.event-bar {
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-hover);
+}
+
+.event-bar-fill {
+  height: 100%;
+  background: var(--marker);
+  transition: width 0.4s ease;
+}
+
+.is-hype-train .event-bar-fill {
+  background: var(--twitch);
+}
+
+.event-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 2px;
+}
+
+.event-option-line {
+  display: flex;
+  gap: 8px;
+}
+
+.event-option-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.event-option-share {
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-option.is-winner .event-option-title {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+/* Twitch's prediction colors, dimmed: blue for the first outcome, pink for the second of two */
+.is-first-outcome .event-bar-fill {
+  background: #2f64c4;
+}
+
+.is-second-outcome .event-bar-fill {
+  background: #b8297e;
+}
+
+.event-banner.is-expanded .event-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* ─── Messages ───────────────────────────────────────────────────── */
 .messages-area {
   position: relative;
