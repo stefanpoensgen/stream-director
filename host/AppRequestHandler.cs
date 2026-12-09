@@ -18,7 +18,8 @@ internal sealed class AppRequestHandler(
     CoreWebView2Environment environment,
     TwitchClient twitch,
     TwitchSession session,
-    FollowsConnection follows)
+    FollowsConnection follows,
+    ChannelPointsMiner pointsMiner)
 {
     // Twitch's playlist servers only accept requests from localhost or twitch.tv origins (403 otherwise).
     // Nothing listens on localhost: WebView2 hands every request to this handler.
@@ -43,6 +44,10 @@ internal sealed class AppRequestHandler(
     private const string ChatIdentityRoute = "/api/chat/identity";
     private const string ChatEmotesRoute = "/api/chat/emotes";
     private const string ChatChannelsRoute = "/api/chat/channels";
+    private const string PointsRoute = "/api/points";
+    private const string PointsConnectRoute = "/api/points/connect";
+    private const string PointsDisconnectRoute = "/api/points/disconnect";
+    private const string PointsWatchRoute = "/api/points/watch";
     private static readonly Regex UserIdPattern = new("^[0-9]{1,20}$");
     private static readonly Regex PlaylistRoute = new(@"^/api/playlist/([a-z0-9_]+)\.m3u8$");
     private static readonly Regex AvatarRoute = new(@"^/api/avatar/([a-z0-9_]+)$");
@@ -84,6 +89,10 @@ internal sealed class AppRequestHandler(
         if (uri.AbsolutePath == ChatIdentityRoute) return await ChatIdentityAsync();
         if (uri.AbsolutePath == ChatEmotesRoute) return await ChatEmotesAsync();
         if (uri.AbsolutePath == ChatChannelsRoute) return await ChatChannelsAsync(uri);
+        if (uri.AbsolutePath == PointsRoute) return Response(200, _json.Serialize(pointsMiner.Status()), JsonContentType);
+        if (uri.AbsolutePath == PointsConnectRoute) return await PointsConnectAsync(request);
+        if (uri.AbsolutePath == PointsDisconnectRoute) return PointsDisconnect(request);
+        if (uri.AbsolutePath == PointsWatchRoute) return PointsWatch(uri, request);
 
         var playlistMatch = PlaylistRoute.Match(uri.AbsolutePath);
         if (playlistMatch.Success) return await PlaylistAsync(playlistMatch.Groups[1].Value);
@@ -105,6 +114,7 @@ internal sealed class AppRequestHandler(
 
         var chatEventsMatch = ChatEventsRoute.Match(uri.AbsolutePath);
         if (chatEventsMatch.Success) return await ChatEventsAsync(chatEventsMatch.Groups[1].Value);
+
 
         return Static(uri.AbsolutePath);
     }
@@ -152,6 +162,40 @@ internal sealed class AppRequestHandler(
         var events = await twitch.FetchChannelEventsAsync(login);
 
         return Response(200, _json.Serialize(events), JsonContentType);
+    }
+
+    private async Task<CoreWebView2WebResourceResponse> PointsConnectAsync(CoreWebView2WebResourceRequest request)
+    {
+        if (request.Method != "POST") return Text(405, "Method not allowed");
+        if (!IsFromApp(request)) return Text(403, "Forbidden");
+
+        var (userCode, verificationUri) = await pointsMiner.StartConnectAsync();
+
+        return Response(200, _json.Serialize(new { userCode, verificationUri }), JsonContentType);
+    }
+
+    private CoreWebView2WebResourceResponse PointsDisconnect(CoreWebView2WebResourceRequest request)
+    {
+        if (request.Method != "POST") return Text(405, "Method not allowed");
+        if (!IsFromApp(request)) return Text(403, "Forbidden");
+
+        pointsMiner.Disconnect();
+
+        return Response(200, _json.Serialize(pointsMiner.Status()), JsonContentType);
+    }
+
+    /// <summary>The streams the page plays in focus, most important first — repeated every minute while mining is on.</summary>
+    private CoreWebView2WebResourceResponse PointsWatch(Uri uri, CoreWebView2WebResourceRequest request)
+    {
+        if (request.Method != "POST") return Text(405, "Method not allowed");
+        if (!IsFromApp(request)) return Text(403, "Forbidden");
+
+        var channels = QueryValue(uri, "channels").Split([','], StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (!channels.All(TwitchClient.IsValidChannelName)) return Text(400, "Invalid channel name");
+
+        pointsMiner.SetWatched(channels);
+
+        return Response(200, _json.Serialize(pointsMiner.Status()), JsonContentType);
     }
 
     private async Task<CoreWebView2WebResourceResponse> AvatarAsync(string channel)

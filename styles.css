@@ -489,6 +489,52 @@ ul {
   background: var(--surface-hover);
 }
 
+/* ─── Channel points ────────────────────────────────────────────── */
+.points-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.points-panel.hidden {
+  display: none;
+}
+
+.points-line.is-warning {
+  color: var(--text);
+}
+
+.points-line.is-error {
+  color: var(--red);
+}
+
+.points-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.points-action {
+  padding: 3px 10px;
+  color: var(--text-dim);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 12px;
+  transition:
+    color var(--transition),
+    border-color var(--transition);
+}
+
+.points-action:hover {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+}
+
 /* ─── Channel tooltip ───────────────────────────────────────────── */
 .channel-tooltip {
   position: fixed;

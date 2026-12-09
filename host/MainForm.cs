@@ -23,6 +23,7 @@ internal sealed class MainForm : Form
     private const string NotifyLiveMessagePrefix = "notify-live:";
     private const string OpenChannelMessagePrefix = "open-channel:";
     private const string TwitchLoginPath = "/login";
+    private const string ChannelPointsActivateFragment = "#channel-points";
     private const string TwitchActivatePath = "/activate";
     private const string GitHubUrlPrefix = "https://github.com/";
 
@@ -38,6 +39,7 @@ internal sealed class MainForm : Form
     private AppRequestHandler? _requestHandler;
     private readonly TwitchClient _twitch = new();
     private readonly FollowsConnection _follows;
+    private readonly ChannelPointsMiner _pointsMiner;
     private readonly AudioRenderer _audioRenderer = new();
     private readonly LiveNotifications _liveNotifications;
     private bool _isFullscreen;
@@ -49,6 +51,7 @@ internal sealed class MainForm : Form
     {
         _isDev = isDev;
         _follows = new FollowsConnection(_twitch);
+        _pointsMiner = new ChannelPointsMiner(_twitch);
         _liveNotifications = new LiveNotifications(OpenChannel, ShowWindow);
 
         Text = "StreamDirector";
@@ -64,6 +67,7 @@ internal sealed class MainForm : Form
         _chatWindow?.Close(); // closed explicitly, it remembers its position
         _audioRenderer.Dispose();
         _liveNotifications.Dispose();
+        _pointsMiner.Dispose();
         base.OnFormClosed(e);
     }
 
@@ -117,7 +121,7 @@ internal sealed class MainForm : Form
         };
 
         _session = new TwitchSession(core.CookieManager);
-        _requestHandler = new AppRequestHandler(environment, _twitch, _session, _follows);
+        _requestHandler = new AppRequestHandler(environment, _twitch, _session, _follows, _pointsMiner);
         core.AddWebResourceRequestedFilter($"{AppRequestHandler.Origin}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += _requestHandler.OnWebResourceRequested;
 
@@ -183,7 +187,15 @@ internal sealed class MainForm : Form
         if (isTwitch && uri.AbsolutePath.StartsWith(TwitchActivatePath, StringComparison.Ordinal))
         {
             args.Handled = true;
-            ShowAuthWindow(args.Uri, "Connect followed channels", () => Task.FromResult(_follows.IsConnected), _ => Task.CompletedTask);
+            // The page marks the channel points login; the activation page is the same
+            if (uri.Fragment == ChannelPointsActivateFragment)
+            {
+                ShowAuthWindow(args.Uri, "Connect channel points", () => Task.FromResult(_pointsMiner.IsConnected), _ => Task.CompletedTask);
+            }
+            else
+            {
+                ShowAuthWindow(args.Uri, "Connect followed channels", () => Task.FromResult(_follows.IsConnected), _ => Task.CompletedTask);
+            }
             return;
         }
 

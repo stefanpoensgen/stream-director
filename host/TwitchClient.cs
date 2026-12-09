@@ -23,6 +23,15 @@ internal enum PlaylistStatus
 }
 
 /// <summary>Twitch rejected the auth token (expired or revoked) — unlike a network error, retrying will not help.</summary>
+/// <summary>A live stream as a "minute-watched" event names it.</summary>
+internal sealed class StreamForWatchTime(string channelId, string broadcastId, string? gameId, string? gameName)
+{
+    public string ChannelId { get; } = channelId;
+    public string BroadcastId { get; } = broadcastId;
+    public string? GameId { get; } = gameId;
+    public string? GameName { get; } = gameName;
+}
+
 internal sealed class TwitchUnauthorizedException() : HttpRequestException("Twitch rejected the login (401)");
 
 internal sealed class TwitchClient
@@ -328,6 +337,21 @@ internal sealed class TwitchClient
             FetchPart("hypeTrain", HypeTrainFields, user => (user["channel"] as IDictionary)?["hypeTrain"]));
 
         return parts.OfType<KeyValuePair<string, object?>>().ToDictionary(part => part.Key, part => part.Value);
+    }
+
+    /// <summary>What a "minute-watched" event names of a live stream; null when the channel is offline or unknown.</summary>
+    public async Task<StreamForWatchTime?> FetchStreamForWatchTimeAsync(string login)
+    {
+        var data = await GqlAsync(new
+        {
+            query = "query($login: String!) { user(login: $login) { id stream { id game { id name } } } }",
+            variables = new { login },
+        });
+        if (data["user"] is not IDictionary user || user["stream"] is not IDictionary stream) return null;
+
+        var game = stream["game"] as IDictionary;
+
+        return new StreamForWatchTime((string)user["id"], (string)stream["id"], game?["id"] as string, game?["name"] as string);
     }
 
     /// <summary>The login name the auth token belongs to — the chat needs it as IRC nickname.</summary>

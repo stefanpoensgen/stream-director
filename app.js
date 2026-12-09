@@ -3,6 +3,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { createAudioRelay } from './audio-relay.js';
+import { createChannelPoints } from './channel-points.js';
 import { CHAT_SYNC_CHANNEL, CHAT_SYNC_TYPES } from './chat-sync.js';
 import { createLiveNotifier } from './live-notifier.js';
 import { createPlayer } from './player.js';
@@ -65,6 +66,7 @@ const state = {
   sidebarCollapsed: false, // sidebar visibility
   layoutMode: DEFAULT_LAYOUT_MODE, // one of LAYOUT_MODES
   notifyLive: true, // Windows notification when a channel goes live
+  mining: false, // channel points, streaks and drops for the streams in focus (see channel-points.js)
 };
 
 // ─── Player Registry ────────────────────────────────────────────────
@@ -99,6 +101,8 @@ function cacheDom() {
   dom.chatBtn = document.getElementById('chat-btn');
   dom.importBtn = document.getElementById('import-btn');
   dom.notifyLiveBtn = document.getElementById('notify-live-btn');
+  dom.pointsBtn = document.getElementById('points-btn');
+  dom.pointsPanel = document.getElementById('points-panel');
   dom.resetWindow = document.getElementById('reset-window');
   dom.importOverlay = document.getElementById('import-overlay');
   dom.importTextarea = document.getElementById('import-textarea');
@@ -185,6 +189,7 @@ async function checkAllLive() {
     }
     renderSidebar();
     publishChatState(); // display names for the chat header
+    channelPoints?.watchedChanged();
   } finally {
     liveCheckRunning = false;
   }
@@ -214,6 +219,7 @@ function saveState() {
           sidebarCollapsed: state.sidebarCollapsed,
           layoutMode: state.layoutMode,
           notifyLive: state.notifyLive,
+          mining: state.mining,
         }),
       );
     } catch {
@@ -266,6 +272,7 @@ function restoreState() {
     const layoutMode = LEGACY_LAYOUT_MODES[data.layoutMode] ?? data.layoutMode;
     state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : DEFAULT_LAYOUT_MODE;
     state.notifyLive = data.notifyLive !== false;
+    state.mining = data.mining === true;
 
     // Trim live set to max
     while (state.liveSet.size > DEFAULT_MAX_PLAYERS) {
@@ -597,6 +604,19 @@ function toggleLiveNotifications() {
 
 function syncNotifyButton() {
   dom.notifyLiveBtn.textContent = `Live notifications: ${state.notifyLive ? 'on' : 'off'}`;
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Channel points
+// ═══════════════════════════════════════════════════════════════════
+
+let channelPoints = null; // the sidebar control, inside the host only
+
+/** Streams in focus that are live, the marked one first — Twitch credits the first two. */
+function watchedChannels() {
+  const others = state.focusGroup.filter((name) => name !== state.focus);
+
+  return [state.focus, ...others].filter((name) => name && onlineSet.has(name));
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1376,6 +1396,7 @@ function syncPlayers() {
   dom.focusEmpty.classList.toggle('hidden', players.size > 0);
 
   publishChatState();
+  channelPoints?.watchedChanged();
 }
 
 /** Shows the mark outline briefly — a permanent frame around one stream was found distracting. */
@@ -1462,6 +1483,7 @@ function createPlayerSlot(name) {
       badge.classList.add('hidden');
       onlineSet.add(name);
       renderSidebar();
+      channelPoints?.watchedChanged();
     },
     onOffline() {
       badge.textContent = 'OFFLINE';
@@ -1469,6 +1491,7 @@ function createPlayerSlot(name) {
       onlineSet.delete(name);
       liveStreams.delete(name);
       renderSidebar();
+      channelPoints?.watchedChanged();
     },
     onUnavailable() {
       // Live, but Twitch refuses playback (subscriber-only, geo-blocked)
@@ -1848,6 +1871,21 @@ function bindEvents() {
   // Live notifications — only the host can show them
   dom.notifyLiveBtn.classList.toggle('hidden', !host);
   dom.notifyLiveBtn.addEventListener('click', toggleLiveNotifications);
+  // Channel points — the host mines, only inside it
+  dom.pointsBtn.classList.toggle('hidden', !host);
+  if (host) {
+    channelPoints = createChannelPoints({
+      button: dom.pointsBtn,
+      panel: dom.pointsPanel,
+      isEnabled: () => state.mining,
+      setEnabled: (enabled) => {
+        state.mining = enabled;
+        saveState();
+      },
+      watchedChannels,
+    });
+  }
+
   host?.addEventListener('message', ({ data }) => {
     if (typeof data === 'string' && data.startsWith(OPEN_CHANNEL_MESSAGE_PREFIX)) {
       openChannel(data.slice(OPEN_CHANNEL_MESSAGE_PREFIX.length));
