@@ -31,6 +31,7 @@ internal sealed class TwitchClient
     private const string ClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko";
     private const string UsherUrl = "https://usher.ttvnw.net/api/channel/hls";
     public const int UserBatchSize = 100; // users(logins:) and users(ids:) take at most 100 each
+    private const int MaxConnectionsPerServer = 16;
     private const int AvatarWidth = 70; // profileImageURL only accepts Twitch's fixed sizes (28, 50, 70, 150, 300, 600)
 
     private const string PlaybackTokenQuery = """
@@ -59,7 +60,13 @@ internal sealed class TwitchClient
 
     // Over TLS 1.3, .NET Framework's first request on each new connection to gql.twitch.tv stalls for ~5 s and
     // gets empty data back (no playback token, so the channel looked offline). TLS 1.2 has neither problem.
-    private readonly HttpClient _http = new(new HttpClientHandler { SslProtocols = SslProtocols.Tls12 });
+    // .NET Framework allows client apps only two connections per server — at start-up the playback tokens of
+    // every stream, the live check, badges and emotes queued behind each other for seconds.
+    private readonly HttpClient _http = new(new HttpClientHandler
+    {
+        SslProtocols = SslProtocols.Tls12,
+        MaxConnectionsPerServer = MaxConnectionsPerServer,
+    });
     private readonly JavaScriptSerializer _json = new();
     private readonly Random _random = new();
 
