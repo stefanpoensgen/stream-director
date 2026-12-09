@@ -112,7 +112,7 @@ let sentHistoryIndex = -1;
 // Poll, prediction, pinned message and hype train of the shown channel, above the messages
 let channelEvents = null;
 let isEventsRenderScheduled = false;
-const eventsView = { expanded: new Set(), dismissedPins: new Set() };
+const eventsView = { expanded: new Set(), dismissed: new Set() };
 const eventFeed = createEventFeed({
   loadSnapshot: (login) => fetchChatApi(`/api/chat/events/${login}`),
   onChange: (state) => {
@@ -965,16 +965,17 @@ function renderEvents() {
 
 function focusKey(element) {
   if (element.dataset.eventKey) return `[data-event-key="${CSS.escape(element.dataset.eventKey)}"]`;
-  if (element.dataset.dismissPin)
-    return `[data-dismiss-pin="${CSS.escape(element.dataset.dismissPin)}"]`;
+  if (element.dataset.dismissEvent) {
+    return `[data-dismiss-event="${CSS.escape(element.dataset.dismissEvent)}"]`;
+  }
 
   return null;
 }
 
 function handleEventsClick(event) {
-  const dismiss = event.target.closest('[data-dismiss-pin]');
+  const dismiss = event.target.closest('[data-dismiss-event]');
   if (dismiss) {
-    eventsView.dismissedPins.add(dismiss.dataset.dismissPin);
+    eventsView.dismissed.add(dismiss.dataset.dismissEvent);
     renderEvents();
     return;
   }

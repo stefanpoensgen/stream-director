@@ -16,15 +16,18 @@ const OUTCOME_CLASSES = ['is-first-outcome', 'is-second-outcome'];
 /**
  * Draws the events of `state` into `container`.
  *
- * @param {{ expanded: Set<string>, dismissedPins: Set<string> }} view keys of expanded banners
- *        ("poll:<id>") and pins the user closed
+ * @param {{ expanded: Set<string>, dismissed: Set<string> }} view keys ("poll:<id>") of expanded
+ *        banners and of the ones the user closed
  */
 export function renderChannelEvents(container, state, view, now = Date.now()) {
+  const isOpen = (kind, event) => event && !view.dismissed.has(eventKey(kind, event.id));
   const banners = [
     state.hypeTrain && createHypeTrainBanner(state.hypeTrain),
     state.poll?.isShown && createPollBanner(state.poll, view),
-    state.prediction?.isShown && createPredictionBanner(state.prediction, view),
-    state.pin && !view.dismissedPins.has(state.pin.id) && createPinBanner(state.pin, view),
+    state.prediction?.isShown &&
+      isOpen('prediction', state.prediction) &&
+      createPredictionBanner(state.prediction, view),
+    isOpen('pin', state.pin) && createPinBanner(state.pin, view),
   ].filter(Boolean);
 
   container.replaceChildren(...banners);
@@ -73,9 +76,9 @@ function createCountdown(endsAt, prefix = '') {
 
 /**
  * A banner: summary line and, expanded, the whole title and the details. A banner with a view can be
- * expanded: its summary is a button.
+ * expanded: its summary is a button. With a dismiss title it has a close button.
  */
-function createBanner(kind, key, { label, title, meta, details, view, dismissable }) {
+function createBanner(kind, key, { label, title, meta, details, view, dismissTitle }) {
   const banner = createElement('div', `event-banner is-${kind}`);
   const isExpanded = Boolean(view?.expanded.has(key));
   banner.classList.toggle('is-expanded', isExpanded);
@@ -94,11 +97,11 @@ function createBanner(kind, key, { label, title, meta, details, view, dismissabl
   if (meta) summary.append(meta);
   banner.append(summary);
 
-  if (dismissable) {
+  if (dismissTitle) {
     const dismiss = createElement('button', 'event-dismiss', '×');
     dismiss.type = 'button';
-    dismiss.dataset.dismissPin = dismissable;
-    dismiss.title = 'Hide this pinned message';
+    dismiss.dataset.dismissEvent = key;
+    dismiss.title = dismissTitle;
     banner.append(dismiss);
   }
   if (isExpanded && details) banner.append(details());
@@ -187,6 +190,8 @@ function createPredictionBanner(prediction, view) {
     title: prediction.title,
     meta,
     view,
+    // A locked prediction can stay up until the streamer resolves it, sometimes for hours
+    dismissTitle: 'Hide this prediction',
     details: () => {
       const list = createElement('div', 'event-details');
       list.append(
@@ -213,6 +218,6 @@ function createPinBanner(pin, view) {
     title,
     meta: pin.endsAt ? createCountdown(pin.endsAt) : null,
     view,
-    dismissable: pin.id,
+    dismissTitle: 'Hide this pinned message',
   });
 }
