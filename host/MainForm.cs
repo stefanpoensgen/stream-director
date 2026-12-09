@@ -20,6 +20,8 @@ internal sealed class MainForm : Form
     private const string ToggleFullscreenMessage = "toggle-fullscreen";
     private const string ResetWindowSizeMessage = "reset-window-size";
     private const string AudioMessagePrefix = "audio:";
+    private const string NotifyLiveMessagePrefix = "notify-live:";
+    private const string OpenChannelMessagePrefix = "open-channel:";
     private const string TwitchLoginPath = "/login";
     private const string TwitchActivatePath = "/activate";
     private const string GitHubUrlPrefix = "https://github.com/";
@@ -37,6 +39,7 @@ internal sealed class MainForm : Form
     private readonly TwitchClient _twitch = new();
     private readonly FollowsConnection _follows;
     private readonly AudioRenderer _audioRenderer = new();
+    private readonly LiveNotifications _liveNotifications;
     private bool _isFullscreen;
     private FormWindowState _windowStateBeforeFullscreen;
     private TwitchSession? _session;
@@ -46,6 +49,7 @@ internal sealed class MainForm : Form
     {
         _isDev = isDev;
         _follows = new FollowsConnection(_twitch);
+        _liveNotifications = new LiveNotifications(OpenChannel, ShowWindow);
 
         Text = "StreamDirector";
         Icon = NativeMethods.LoadApplicationIcon();
@@ -59,6 +63,7 @@ internal sealed class MainForm : Form
     {
         _chatWindow?.Close(); // closed explicitly, it remembers its position
         _audioRenderer.Dispose();
+        _liveNotifications.Dispose();
         base.OnFormClosed(e);
     }
 
@@ -282,8 +287,27 @@ internal sealed class MainForm : Form
             return;
         }
 
+        if (message.StartsWith(NotifyLiveMessagePrefix, StringComparison.Ordinal))
+        {
+            _liveNotifications.Show(message.Substring(NotifyLiveMessagePrefix.Length));
+            return;
+        }
+
         if (message == ToggleFullscreenMessage) ToggleFullscreen();
         if (message == ResetWindowSizeMessage) ResetWindowSize();
+    }
+
+    /// <summary>A clicked live notification: the window comes to the front, the page opens the channel.</summary>
+    private void OpenChannel(string login)
+    {
+        ShowWindow();
+        _webView.CoreWebView2?.PostWebMessageAsString(OpenChannelMessagePrefix + login);
+    }
+
+    private void ShowWindow()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
     }
 
     /// <summary>

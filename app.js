@@ -4,6 +4,7 @@
 
 import { createAudioRelay } from './audio-relay.js';
 import { CHAT_SYNC_CHANNEL, CHAT_SYNC_TYPES } from './chat-sync.js';
+import { createLiveNotifier } from './live-notifier.js';
 import { createPlayer } from './player.js';
 
 // ─── Configuration ──────────────────────────────────────────────────
@@ -22,6 +23,12 @@ const LIVE_CHECK_INTERVAL_MS = 60_000;
 const QUALITY_BADGE_INTERVAL_MS = 2000;
 const RESOLUTION_REFRESH_MS = 1000;
 const RESET_WINDOW_MESSAGE = 'reset-window-size';
+// To the host: channels that went live, as JSON — from the host: the clicked channel to open
+const NOTIFY_LIVE_MESSAGE_PREFIX = 'notify-live:';
+const OPEN_CHANNEL_MESSAGE_PREFIX = 'open-channel:';
+// Sources of the live notifications
+const OWN_CHANNELS_SOURCE = 'own';
+const FOLLOWED_SOURCE = 'followed';
 // Content wider than this (e.g. 3440×1440 fullscreen) puts the tiles left and right of the focus
 const WIDE_ASPECT_RATIO = 2.1;
 const VIDEO_ASPECT_RATIO = 16 / 9;
@@ -57,6 +64,7 @@ const state = {
   lastFocus: null, // previous focus for 'F' hotkey recall
   sidebarCollapsed: false, // sidebar visibility
   layoutMode: DEFAULT_LAYOUT_MODE, // one of LAYOUT_MODES
+  notifyLive: true, // Windows notification when a channel goes live
 };
 
 // ─── Player Registry ────────────────────────────────────────────────
@@ -90,6 +98,7 @@ function cacheDom() {
   dom.layoutSwitch = document.getElementById('layout-switch');
   dom.chatBtn = document.getElementById('chat-btn');
   dom.importBtn = document.getElementById('import-btn');
+  dom.notifyLiveBtn = document.getElementById('notify-live-btn');
   dom.resetWindow = document.getElementById('reset-window');
   dom.importOverlay = document.getElementById('import-overlay');
   dom.importTextarea = document.getElementById('import-textarea');
@@ -109,6 +118,7 @@ function init() {
   applySidebarState();
   syncViewSwitch();
   syncLayoutSwitch();
+  syncNotifyButton();
   trackIdle();
 
   renderSidebar();
@@ -159,8 +169,14 @@ async function checkAllLive() {
   liveCheckRunning = true;
 
   try {
-    const streams = await fetchLiveStreams(state.channels.map((channel) => channel.name));
+    const names = state.channels.map((channel) => channel.name);
+    const streams = await fetchLiveStreams(names);
     if (!streams) return;
+
+    liveNotifier.update(
+      OWN_CHANNELS_SOURCE,
+      new Map(names.map((name) => [name, streams.get(name) ?? null])),
+    );
 
     onlineSet.clear();
     liveStreams.clear();
@@ -197,6 +213,7 @@ function saveState() {
           lastFocus: state.lastFocus,
           sidebarCollapsed: state.sidebarCollapsed,
           layoutMode: state.layoutMode,
+          notifyLive: state.notifyLive,
         }),
       );
     } catch {
@@ -248,6 +265,7 @@ function restoreState() {
     state.sidebarCollapsed = data.sidebarCollapsed === true;
     const layoutMode = LEGACY_LAYOUT_MODES[data.layoutMode] ?? data.layoutMode;
     state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : DEFAULT_LAYOUT_MODE;
+    state.notifyLive = data.notifyLive !== false;
 
     // Trim live set to max
     while (state.liveSet.size > DEFAULT_MAX_PLAYERS) {
@@ -547,6 +565,41 @@ async function refreshLoginState() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// Live notifications — shown by the host as Windows notifications
+// ═══════════════════════════════════════════════════════════════════
+
+const liveNotifier = createLiveNotifier(notifyLive);
+
+function notifyLive(streams) {
+  const host = window.chrome?.webview;
+  if (!state.notifyLive || !host) return;
+
+  const details = streams.map(({ login, displayName, title, game }) => ({
+    login,
+    displayName: displayName || login,
+    title: title ?? '',
+    game: game ?? '',
+  }));
+  host.postMessage(NOTIFY_LIVE_MESSAGE_PREFIX + JSON.stringify(details));
+}
+
+/** A clicked notification: the channel comes into focus, a followed one joins the own list first. */
+function openChannel(login) {
+  if (state.channels.some((channel) => channel.name === login)) setFocus(login);
+  else addFollowed(login, { focus: true });
+}
+
+function toggleLiveNotifications() {
+  state.notifyLive = !state.notifyLive;
+  syncNotifyButton();
+  saveState();
+}
+
+function syncNotifyButton() {
+  dom.notifyLiveBtn.textContent = `Live notifications: ${state.notifyLive ? 'on' : 'off'}`;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Followed & live — a separate Twitch connection with the follows
 // permission (the website login cannot read follows)
 // ═══════════════════════════════════════════════════════════════════
@@ -572,6 +625,7 @@ async function refreshFollowedLive() {
       followedChannels = result.channels ?? [];
       followedError = null;
       if (followedConnected) stopConnectPolling();
+      updateFollowedNotifier();
     } else {
       followedError = (await response.text()) || `HTTP ${response.status}`;
     }
@@ -579,6 +633,18 @@ async function refreshFollowedLive() {
     followedError = error.message;
   }
   renderSidebar();
+}
+
+function updateFollowedNotifier() {
+  if (!followedConnected) {
+    liveNotifier.reset(FOLLOWED_SOURCE);
+    return;
+  }
+
+  liveNotifier.update(
+    FOLLOWED_SOURCE,
+    new Map(followedChannels.map((channel) => [channel.login, channel.live ? channel : null])),
+  );
 }
 
 /** Starts Twitch's device login: the host opens the confirmation page in its own window. */
@@ -1778,6 +1844,15 @@ function bindEvents() {
     dom.resetWindow.title = `Back to a 1920×1080 window, e.g. after resizing (now ${innerWidth}×${innerHeight})`;
   });
   dom.resetWindow.addEventListener('click', () => host.postMessage(RESET_WINDOW_MESSAGE));
+
+  // Live notifications — only the host can show them
+  dom.notifyLiveBtn.classList.toggle('hidden', !host);
+  dom.notifyLiveBtn.addEventListener('click', toggleLiveNotifications);
+  host?.addEventListener('message', ({ data }) => {
+    if (typeof data === 'string' && data.startsWith(OPEN_CHANNEL_MESSAGE_PREFIX)) {
+      openChannel(data.slice(OPEN_CHANNEL_MESSAGE_PREFIX.length));
+    }
+  });
 
   // Import
   dom.importBtn.addEventListener('click', showImportModal);
