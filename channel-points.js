@@ -139,13 +139,19 @@ export function createChannelPoints({ button, panel, isEnabled, setEnabled, watc
     if (status && !status.connected) return [line('Not connected — turn off and on again')];
 
     const channels = status?.channels ?? [];
-    if (!channels.length) return [line('Earning for the streams in focus')];
+    const lines = channels.length
+      ? channels.map(({ login, balance, claimed }) => {
+          const parts = [login, balance === null ? '…' : COMPACT_NUMBER.format(balance)];
+          if (claimed > 0) parts.push(`+${COMPACT_NUMBER.format(claimed)} from chests`);
+          return line(parts.join(' · '));
+        })
+      : [line('Earning for the streams in focus')];
 
-    return channels.map(({ login, balance, claimed }) => {
-      const parts = [login, balance === null ? '…' : COMPACT_NUMBER.format(balance)];
-      if (claimed > 0) parts.push(`+${COMPACT_NUMBER.format(claimed)} from chests`);
-      return line(parts.join(' · '));
-    });
+    const drops = status?.drops;
+    if (drops?.error) lines.push(line(`Drops: ${drops.error}`, 'is-error'));
+    else if (drops?.claimed > 0) lines.push(line(`Drops claimed: ${drops.claimed}`));
+
+    return lines;
   }
 
   /** Before turning it on: the warning, then the login as the TV app. */

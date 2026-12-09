@@ -46,7 +46,8 @@ internal sealed class ChannelPointsMiner : IDisposable
     private const string ChannelPointsContextHash = "374314de591e69925fce3ddc2bcf085796f56ebb8cad67a0daa3165c03adc345";
     private const string ClaimCommunityPointsHash = "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0";
     private const string InventoryHash = "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b";
-    private static readonly HashSet<string> ClaimedDropStatuses = ["ELIGIBLE_FOR_ALL", "DROP_INSTANCE_ALREADY_CLAIMED"];
+    private const string ClaimedDropStatus = "ELIGIBLE_FOR_ALL";
+    private static readonly HashSet<string> ClaimedDropStatuses = [ClaimedDropStatus, "DROP_INSTANCE_ALREADY_CLAIMED"];
     private const string ClaimDropRewardsHash = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930";
 
     // Twitch credits watch time to at most two channels at a time
@@ -87,6 +88,8 @@ internal sealed class ChannelPointsMiner : IDisposable
     private List<string> _watched = [];
     private DateTime _watchedAt;
     private DateTime _dropsCheckedAt;
+    private string? _dropsError;
+    private int _claimedDrops;
     private (string SpadeUrl, string ClientVersion, DateTime FetchedAt)? _siteConfig;
     private string? _lastError;
 
@@ -134,7 +137,10 @@ internal sealed class ChannelPointsMiner : IDisposable
         }
     }
 
-    /// <summary>For the page: { connected, pendingCode, error, channels: [{ login, balance, claimed }] }.</summary>
+    /// <summary>
+    /// For the page: { connected, pendingCode, error, drops: { checkedAt, claimed, error },
+    /// channels: [{ login, balance, claimed }] }.
+    /// </summary>
     public object Status()
     {
         lock (_lock)
@@ -144,6 +150,7 @@ internal sealed class ChannelPointsMiner : IDisposable
                 connected = IsConnected,
                 pendingCode = IsConnected ? null : _pendingCode,
                 error = _lastError,
+                drops = new { checkedAt = _dropsCheckedAt == default ? null : (DateTime?)_dropsCheckedAt, claimed = _claimedDrops, error = _dropsError },
                 channels = WatchedNow()
                     .Select(login => _channels.TryGetValue(login, out var channel)
                         ? new { login, balance = channel.Balance, claimed = channel.ClaimedPoints }
@@ -304,6 +311,22 @@ internal sealed class ChannelPointsMiner : IDisposable
 
         // A failure retries sooner than the next regular check
         _dropsCheckedAt = DateTime.UtcNow - DropsCheckInterval + DropsRetryDelay;
+        try
+        {
+            _dropsError = await ClaimDropsAsync(login);
+            if (_dropsError is null) _dropsCheckedAt = DateTime.UtcNow;
+        }
+        catch (Exception error) when (error is not TwitchUnauthorizedException)
+        {
+            // Kept apart from the cycle's error, which the next good cycle clears
+            Trace.WriteLine($"Claiming drops: {error.Message}");
+            _dropsError = error.Message;
+        }
+    }
+
+    /// <summary>Claims every finished drop; null when all went through, else why one was refused.</summary>
+    private async Task<string?> ClaimDropsAsync(Login login)
+    {
         var data = await GqlAsync(login, new
         {
             operationName = "Inventory",
@@ -319,7 +342,7 @@ internal sealed class ChannelPointsMiner : IDisposable
             .Select(self => (string)self!["dropInstanceID"])
             .ToList();
 
-        var allClaimed = true;
+        string? refusal = null;
         foreach (var dropInstanceId in claimable)
         {
             var result = await GqlAsync(login, new
@@ -329,14 +352,18 @@ internal sealed class ChannelPointsMiner : IDisposable
                 extensions = Persisted(ClaimDropRewardsHash),
             });
             var status = (result["claimDropRewards"] as IDictionary)?["status"] as string;
-            if (status is not null && ClaimedDropStatuses.Contains(status)) continue;
+            if (status is not null && ClaimedDropStatuses.Contains(status))
+            {
+                if (status == ClaimedDropStatus) _claimedDrops++; // not the ones claimed elsewhere already
+                continue;
+            }
 
-            Trace.WriteLine($"Drop claim refused: {status ?? "no status"}");
-            allClaimed = false;
+            refusal = $"Drop claim refused: {status ?? "no status"}";
+            Trace.WriteLine(refusal);
         }
 
         // A refused claim keeps the shorter retry
-        if (allClaimed) _dropsCheckedAt = DateTime.UtcNow;
+        return refusal;
     }
 
     /// <summary>The analytics endpoint and the web app build — both from twitch.tv's page and settings script.</summary>
