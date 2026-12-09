@@ -18,6 +18,7 @@ namespace StreamDirector;
 internal sealed class ChatWindow : Form
 {
     public const string PagePath = "/chat.html";
+    private const string FlashWindowMessage = "flash-window";
 
     private const int DefaultWidth = 400;
     private const int DefaultHeight = 760;
@@ -96,10 +97,26 @@ internal sealed class ChatWindow : Form
         };
         core.NewWindowRequested += OnNewWindowRequested;
         core.DocumentTitleChanged += (_, _) => Text = core.DocumentTitle;
+        core.WebMessageReceived += OnWebMessageReceived;
 
         if (_isDev) core.OpenDevToolsWindow();
 
         core.Navigate($"{AppRequestHandler.Origin}{PagePath}");
+    }
+
+    /// <summary>A mention while the chat is in the background: its taskbar button flashes.</summary>
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (!args.Source.StartsWith($"{AppRequestHandler.Origin}/", StringComparison.Ordinal)) return;
+
+        try
+        {
+            if (args.TryGetWebMessageAsString() == FlashWindowMessage) NativeMethods.FlashTaskbarButton(Handle);
+        }
+        catch (ArgumentException)
+        {
+            // not a string message — nothing the host understands
+        }
     }
 
     /// <summary>

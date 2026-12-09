@@ -112,6 +112,59 @@ button {
   border-color: var(--accent-text);
 }
 
+.alerts-button {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition:
+    color var(--transition),
+    border-color var(--transition);
+}
+
+.alerts-button:hover,
+.alerts-button.is-open {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+}
+
+.alert-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px var(--chat-padding);
+  font-size: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.alert-settings.hidden {
+  display: none;
+}
+
+.alert-settings-label {
+  color: var(--text-dim);
+}
+
+.highlight-words {
+  padding: 4px 8px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.alert-sound {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-dim);
+}
+
 .chat-status {
   padding: 4px var(--chat-padding);
   font-size: 12px;
@@ -159,7 +212,8 @@ button {
   opacity: 0.7;
 }
 
-.message.is-mention {
+.message.is-mention,
+.message.is-highlight {
   background: var(--accent-dim);
   box-shadow: inset 3px 0 var(--marker);
 }

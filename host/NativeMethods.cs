@@ -22,6 +22,22 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr LoadImage(IntPtr instance, IntPtr name, uint type, int width, int height, uint load);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashInfo
+    {
+        public uint Size;
+        public IntPtr Window;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+
+    private const uint FlashTray = 0x2; // the taskbar button only, not the title bar
+    private const uint FlashUntilForeground = 0xC;
+
+    [DllImport("user32.dll")]
+    private static extern bool FlashWindowEx(ref FlashInfo info);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
@@ -35,6 +51,18 @@ internal static class NativeMethods
         if (handle == IntPtr.Zero) throw new Win32Exception();
 
         return Icon.FromHandle(handle);
+    }
+
+    /// <summary>Flashes the window's taskbar button until the user brings the window to the front — without activating it.</summary>
+    public static void FlashTaskbarButton(IntPtr window)
+    {
+        var info = new FlashInfo
+        {
+            Size = (uint)Marshal.SizeOf<FlashInfo>(),
+            Window = window,
+            Flags = FlashTray | FlashUntilForeground,
+        };
+        FlashWindowEx(ref info);
     }
 
     /// <summary>Dark title bar matching the app. Best effort: older Windows keeps the light one.</summary>

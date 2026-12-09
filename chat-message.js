@@ -66,7 +66,11 @@ export function createChatMessage(irc) {
     emoteRanges: parseEmoteRanges(tags.emotes),
     gifRanges: parseGifRanges(tags.gifs),
     reply: tags['reply-parent-msg-id']
-      ? { displayName: tags['reply-parent-display-name'], body: tags['reply-parent-msg-body'] }
+      ? {
+          login: tags['reply-parent-user-login'],
+          displayName: tags['reply-parent-display-name'],
+          body: tags['reply-parent-msg-body'],
+        }
       : null,
     eventText: tags['system-msg'] ?? null,
     isFirst: tags['first-msg'] === '1',
@@ -113,7 +117,7 @@ export function applySevenTvStyle(author, { paint, badge }) {
  *           findCheermote: (word: string, message: object) => object | null,
  *           findSource: (roomId: string) => { login: string, displayName: string } | null,
  *           styleOf: (userId: string) => { paint: object | null, badge: object | null },
- *           ownLogin: string | null, canReply: boolean }} context
+ *           ownLogin: string | null, highlightPattern: RegExp | null, canReply: boolean }} context
  */
 export function renderMessage(message, context) {
   const element = document.createElement('div');
@@ -158,6 +162,9 @@ export function renderMessage(message, context) {
   if (message.isAction) element.classList.add('is-action');
   if (message.bits > 0) element.classList.add('is-cheer');
   if (isMention(message, context.ownLogin)) element.classList.add('is-mention');
+  else if (hasHighlightWord(message, context.highlightPattern, context.ownLogin)) {
+    element.classList.add('is-highlight');
+  }
   if (context.canReply && message.kind === 'chat' && message.id)
     element.append(createReplyButton());
 
@@ -496,12 +503,19 @@ function createLink(text) {
   return link;
 }
 
-function isMention(message, ownLogin) {
+/** Addresses the user — by name or by replying to one of their messages. */
+export function isMention(message, ownLogin) {
   if (!ownLogin || message.login === ownLogin) return false;
+  if (message.reply?.login === ownLogin) return true;
 
   return message.text
     .split(/\s+/)
     .some((word) => word.replace(WORD_EDGE_PUNCTUATION, '').toLowerCase() === ownLogin);
+}
+
+/** Contains one of the user's highlight words — their own messages never count. */
+export function hasHighlightWord(message, pattern, ownLogin) {
+  return Boolean(pattern) && message.login !== ownLogin && pattern.test(message.text);
 }
 
 function defaultNameColor(login) {

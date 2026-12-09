@@ -22,7 +22,38 @@
         >
           Twitch&nbsp;&#8599;
         </button>
+        <button
+          class="alerts-button"
+          id="alerts-button"
+          title="Highlight words and alert sound"
+          aria-label="Chat alerts"
+          aria-expanded="false"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path
+              d="M10 2.5a5 5 0 0 0-5 5v3.2L3.5 13.5h13L15 10.7V7.5a5 5 0 0 0-5-5zM8 15.5a2 2 0 0 0 4 0"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </header>
+      <div class="alert-settings hidden" id="alert-settings">
+        <label class="alert-settings-label" for="highlight-words">Highlight words</label>
+        <input
+          type="text"
+          class="highlight-words"
+          id="highlight-words"
+          placeholder="giveaway, your nickname, …"
+          spellcheck="false"
+        />
+        <label class="alert-sound">
+          <input type="checkbox" id="alert-sound" />
+          Sound for mentions and highlight words while the chat is in the background
+        </label>
+      </div>
       <div class="chat-status hidden" id="chat-status" role="status"></div>
 
       <div class="messages-area">

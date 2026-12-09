@@ -2,6 +2,14 @@
 // emotes and 7TV's name paints and badges. Every channel with an active player stays joined in the
 // background, so switching the focus shows its chat at once — recent history included.
 
+import {
+  createAlertSound,
+  createHighlightPattern,
+  formatHighlightWords,
+  loadAlertSettings,
+  parseHighlightWords,
+  saveAlertSettings,
+} from './chat-alerts.js';
 import { createEmoteRegistry, PROVIDERS, twitchEmote } from './chat-emotes.js';
 import { IrcConnection, parseIrcLine } from './chat-irc.js';
 import {
@@ -9,6 +17,8 @@ import {
   createChatMessage,
   createSystemMessage,
   emoteOfImage,
+  hasHighlightWord,
+  isMention,
   parseCheerWord,
   renderMessage,
 } from './chat-message.js';
@@ -45,6 +55,8 @@ const PICKER_TABS = [
   { provider: PROVIDERS.bttv, label: 'BetterTTV' },
   { provider: PROVIDERS.ffz, label: 'FFZ' },
 ];
+// To the host: flash the chat window's taskbar button
+const FLASH_WINDOW_MESSAGE = 'flash-window';
 const IDENTITY_RETRY_BASE_DELAY_MS = 5000;
 const IDENTITY_RETRY_MAX_DELAY_MS = 60_000;
 
@@ -80,6 +92,10 @@ let completion = null; // ongoing Tab completion: { start, candidates, index, va
 let suggestions = null; // open suggestion list: { start, items, index }
 const sentHistory = [];
 let sentHistoryIndex = -1;
+
+let alertSettings = loadAlertSettings();
+let highlightPattern = createHighlightPattern(alertSettings.words);
+const alertSound = createAlertSound();
 
 let restyleUserIds = null; // chatters whose 7TV look changed since the last frame (null: none)
 let restyleEveryone = false;
@@ -125,6 +141,10 @@ function cacheDom() {
   dom.name = document.getElementById('channel-name');
   dom.modes = document.getElementById('room-modes');
   dom.twitchChat = document.getElementById('twitch-chat');
+  dom.alertsButton = document.getElementById('alerts-button');
+  dom.alertSettings = document.getElementById('alert-settings');
+  dom.highlightWords = document.getElementById('highlight-words');
+  dom.alertSound = document.getElementById('alert-sound');
   dom.status = document.getElementById('chat-status');
   dom.scroller = document.getElementById('messages');
   dom.list = document.getElementById('message-list');
@@ -357,6 +377,7 @@ function handleChannelMessage(channel, message) {
       const chatMessage = createChatMessage(message);
       rememberChatter(channel, chatMessage);
       addMessage(channel, chatMessage);
+      alertIfAddressed(channel, chatMessage);
       break;
     }
     case 'CLEARMSG':
@@ -413,6 +434,62 @@ function clearChat(channel, message) {
     ? `${target} was timed out for ${formatDuration(duration)}`
     : `${target} was banned`;
   addMessage(channel, createSystemMessage(text));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Alerts: highlight words, sound and flashing taskbar button
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * A new message of the shown chat that mentions the user or contains a highlight word, while the
+ * chat window is in the background: its taskbar button flashes (without taking the keyboard focus)
+ * and, if switched on, a chime plays. History and the user's own messages never alert.
+ */
+function alertIfAddressed(channel, message) {
+  if (channel !== shown || message.isHistory || message.deleted || document.hasFocus()) return;
+
+  const ownLogin = identity?.login ?? null;
+  if (!isMention(message, ownLogin) && !hasHighlightWord(message, highlightPattern, ownLogin)) {
+    return;
+  }
+
+  window.chrome?.webview?.postMessage(FLASH_WINDOW_MESSAGE);
+  if (alertSettings.sound) alertSound.play();
+}
+
+function toggleAlertSettings() {
+  if (dom.alertSettings.classList.contains('hidden')) openAlertSettings();
+  else closeAlertSettings();
+}
+
+function openAlertSettings() {
+  dom.highlightWords.value = formatHighlightWords(alertSettings.words);
+  dom.alertSound.checked = alertSettings.sound;
+  dom.alertSettings.classList.remove('hidden');
+  dom.alertsButton.classList.add('is-open');
+  dom.alertsButton.setAttribute('aria-expanded', 'true');
+  dom.highlightWords.focus();
+}
+
+function closeAlertSettings() {
+  applyAlertSettings();
+  dom.alertSettings.classList.add('hidden');
+  dom.alertsButton.classList.remove('is-open');
+  dom.alertsButton.setAttribute('aria-expanded', 'false');
+}
+
+function applyAlertSettings() {
+  const words = parseHighlightWords(dom.highlightWords.value);
+  const sound = dom.alertSound.checked;
+  const wordsChanged = words.join() !== alertSettings.words.join();
+  if (!wordsChanged && sound === alertSettings.sound) return;
+
+  alertSettings = { words, sound };
+  saveAlertSettings(alertSettings);
+  if (!wordsChanged) return;
+
+  highlightPattern = createHighlightPattern(words);
+  invalidateAll(); // messages already shown get or lose their highlight
 }
 
 /** Marks the affected messages deleted — also those of a history that is still loading. */
@@ -616,6 +693,7 @@ function renderContext(channel) {
     findSource: sourceChannel,
     styleOf: (userId) => cosmetics.styleOf(userId),
     ownLogin: identity?.login ?? null,
+    highlightPattern,
     canReply: Boolean(identity),
   };
 }
@@ -1479,6 +1557,19 @@ function bindEvents() {
 
   dom.twitchChat.addEventListener('click', () => {
     if (shown) window.open(`${TWITCH_POPOUT_URL}/${shown.login}/chat?popout=`, 'sd-twitch-chat');
+  });
+
+  dom.alertsButton.addEventListener('click', toggleAlertSettings);
+  dom.highlightWords.addEventListener('change', applyAlertSettings);
+  dom.alertSound.addEventListener('change', applyAlertSettings);
+  dom.alertSettings.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAlertSettings();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (dom.alertSettings.classList.contains('hidden')) return;
+    if (dom.alertSettings.contains(event.target) || dom.alertsButton.contains(event.target)) return;
+
+    closeAlertSettings();
   });
 
   dom.emoteButton.addEventListener('click', toggleEmotePicker);
