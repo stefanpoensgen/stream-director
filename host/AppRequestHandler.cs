@@ -49,6 +49,7 @@ internal sealed class AppRequestHandler(
     private static readonly Regex ChatBadgesRoute = new(@"^/api/chat/badges/([a-z0-9_]+)$");
     private static readonly Regex ChatCheermotesRoute = new(@"^/api/chat/cheermotes/([a-z0-9_]+)$");
     private static readonly Regex ChatChannelEmotesRoute = new(@"^/api/chat/channel-emotes/([a-z0-9_]+)$");
+    private static readonly Regex ChatUserRoute = new(@"^/api/chat/user/([a-z0-9_]+)$");
 
     private readonly JavaScriptSerializer _json = new();
 
@@ -98,6 +99,9 @@ internal sealed class AppRequestHandler(
         var chatChannelEmotesMatch = ChatChannelEmotesRoute.Match(uri.AbsolutePath);
         if (chatChannelEmotesMatch.Success) return await ChatChannelEmotesAsync(chatChannelEmotesMatch.Groups[1].Value);
 
+        var chatUserMatch = ChatUserRoute.Match(uri.AbsolutePath);
+        if (chatUserMatch.Success) return await ChatUserAsync(chatUserMatch.Groups[1].Value);
+
         return Static(uri.AbsolutePath);
     }
 
@@ -126,6 +130,15 @@ internal sealed class AppRequestHandler(
             PlaylistStatus.Forbidden => Text(403, "Playback not allowed"),
             _ => Response(200, playlist!, PlaylistContentType),
         };
+    }
+
+    private async Task<CoreWebView2WebResourceResponse> ChatUserAsync(string login)
+    {
+        if (!TwitchClient.IsValidChannelName(login)) return Text(400, "Invalid user name");
+
+        var chatter = await twitch.FetchChatterAsync(login);
+
+        return chatter is null ? Text(404, "Unknown user") : Response(200, _json.Serialize(chatter), JsonContentType);
     }
 
     private async Task<CoreWebView2WebResourceResponse> AvatarAsync(string channel)

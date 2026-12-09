@@ -57,6 +57,14 @@ const PICKER_TABS = [
 ];
 // To the host: flash the chat window's taskbar button
 const FLASH_WINDOW_MESSAGE = 'flash-window';
+// User card: the chatter's latest messages in this chat
+const USER_CARD_MESSAGE_LIMIT = 30;
+const TWITCH_URL = 'https://www.twitch.tv';
+const CARD_DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
+const CARD_AGE_FORMAT = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
+const MS_PER_DAY = 86_400_000;
+const DAYS_PER_MONTH = 30.44;
+const MONTHS_PER_YEAR = 12;
 const IDENTITY_RETRY_BASE_DELAY_MS = 5000;
 const IDENTITY_RETRY_MAX_DELAY_MS = 60_000;
 
@@ -88,6 +96,11 @@ let needsFullRender = false;
 let isFlushScheduled = false;
 
 let reply = null; // the message being replied to
+// Open user card: { login, channel, followsEnd, parts: its changing elements,
+// elements: Map message → its element in the card's list }
+let userCard = null;
+let isCardRefreshScheduled = false;
+const chatterDetails = new Map(); // login → Promise of { displayName, createdAt, avatar, description } | null
 let completion = null; // ongoing Tab completion: { start, candidates, index, value, cursor }
 let suggestions = null; // open suggestion list: { start, items, index }
 const sentHistory = [];
@@ -150,6 +163,7 @@ function cacheDom() {
   dom.list = document.getElementById('message-list');
   dom.empty = document.getElementById('chat-empty');
   dom.resume = document.getElementById('resume');
+  dom.userCard = document.getElementById('user-card');
   dom.replyBar = document.getElementById('reply-bar');
   dom.replyText = document.getElementById('reply-text');
   dom.replyCancel = document.getElementById('reply-cancel');
@@ -347,6 +361,7 @@ async function loadHistory(channel) {
   channel.messages = [...earlier, ...channel.messages];
   trimMessages(channel);
   if (channel === shown) refreshShown();
+  refreshUserCard(channel);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -437,6 +452,235 @@ function clearChat(channel, message) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// User card: who a chatter is and what they wrote here
+// ═══════════════════════════════════════════════════════════════════
+
+/**
+ * Opens the card of the clicked name — its color and badges come from that message. The card is
+ * built once; later updates (details, new or deleted messages) change it in place, so a focused
+ * button keeps the focus and the message list keeps its scroll position.
+ */
+function openUserCard(author) {
+  const { login } = author.dataset;
+  const badges = [...author.closest('.message-line').querySelectorAll('.badge')].map((badge) =>
+    badge.cloneNode(true),
+  );
+  const lastMessage = shown.messages.findLast((message) => message.login === login);
+  userCard = {
+    login,
+    channel: shown,
+    followsEnd: true, // the message list follows new messages until the reader scrolls up
+    parts: buildUserCard(login, lastMessage?.displayName ?? login, author.style.color, badges),
+  };
+  dom.userCard.classList.remove('hidden');
+  renderCardMessages();
+  dom.userCard.focus();
+
+  loadChatterDetails(login).then((details) => {
+    if (userCard?.login === login && details) applyChatterDetails(details);
+  });
+}
+
+function closeUserCard() {
+  userCard = null;
+  dom.userCard.classList.add('hidden');
+  dom.userCard.replaceChildren();
+}
+
+/** Once per session and chatter — a failed request is asked again on the next card. */
+function loadChatterDetails(login) {
+  if (!chatterDetails.has(login)) {
+    const request = fetchChatApi(`/api/chat/user/${login}`).then((details) => {
+      if (!details) chatterDetails.delete(login);
+      return details;
+    });
+    chatterDetails.set(login, request);
+  }
+
+  return chatterDetails.get(login);
+}
+
+/** The card's elements that change later: { avatar, name, loginLine, created, description, heading, list }. */
+function buildUserCard(login, displayName, color, badges) {
+  const avatar = document.createElement('img');
+  avatar.className = 'user-card-avatar';
+  avatar.alt = '';
+
+  const name = createCardLine('user-card-name', displayName);
+  name.style.color = color;
+  const loginLine = createCardLine('user-card-login', login);
+  const created = createCardLine('user-card-created', '');
+  const names = document.createElement('div');
+  names.className = 'user-card-names';
+  names.append(name, loginLine, created);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'user-card-close';
+  close.dataset.cardAction = 'close';
+  close.title = 'Close (Esc)';
+  close.textContent = '×';
+
+  const header = document.createElement('div');
+  header.className = 'user-card-header';
+  header.append(avatar, names, close);
+
+  const badgeLine = document.createElement('div');
+  badgeLine.className = 'user-card-badges';
+  badgeLine.append(...badges);
+
+  const description = createCardLine('user-card-description', '');
+  const heading = createCardLine('user-card-heading', '');
+  const list = document.createElement('div');
+  list.className = 'user-card-messages';
+  list.addEventListener(
+    'scroll',
+    () => {
+      userCard.followsEnd =
+        list.scrollHeight - list.scrollTop - list.clientHeight < PINNED_THRESHOLD_PX;
+    },
+    { passive: true },
+  );
+  const section = document.createElement('div');
+  section.className = 'user-card-section';
+  section.append(heading, list);
+
+  dom.userCard.replaceChildren(header, badgeLine, description, createCardActions(login), section);
+  const parts = { avatar, name, loginLine, created, description, badgeLine };
+  updateCardVisibility(parts, displayName, login);
+
+  return { ...parts, heading, list };
+}
+
+function applyChatterDetails({ displayName, avatar, createdAt, description }) {
+  const { parts, login } = userCard;
+  if (avatar) parts.avatar.src = avatar;
+  if (displayName) parts.name.textContent = displayName;
+  if (createdAt) parts.created.textContent = describeAccountAge(createdAt);
+  parts.description.textContent = description ?? '';
+  updateCardVisibility(parts, parts.name.textContent, login);
+}
+
+/** Empty lines take no room: the login only shows when the display name is a localized one. */
+function updateCardVisibility(parts, displayName, login) {
+  parts.loginLine.classList.toggle('hidden', displayName.toLowerCase() === login);
+  parts.created.classList.toggle('hidden', !parts.created.textContent);
+  parts.description.classList.toggle('hidden', !parts.description.textContent);
+  parts.badgeLine.classList.toggle('hidden', parts.badgeLine.childElementCount === 0);
+}
+
+/** Redraws the open card's messages once per frame — busy chats bring many updates at a time. */
+function refreshUserCard(channel) {
+  if (userCard?.channel !== channel || isCardRefreshScheduled) return;
+
+  isCardRefreshScheduled = true;
+  requestAnimationFrame(() => {
+    isCardRefreshScheduled = false;
+    if (userCard) renderCardMessages();
+  });
+}
+
+/** The chatter's latest messages in this chat, newest at the bottom — as far as the chat keeps them. */
+function renderCardMessages() {
+  const { login, channel, followsEnd, parts } = userCard;
+  const messages = channel.messages.filter(
+    (message) => message.login === login && message.kind !== 'system',
+  );
+  parts.heading.textContent =
+    messages.length > 0 ? `Messages here (${messages.length})` : 'No messages here yet';
+
+  const { list } = parts;
+  const anchor = followsEnd ? null : captureCardAnchor(list);
+  const context = { ...renderContext(channel), canReply: false };
+  const elements = new Map(
+    messages.slice(-USER_CARD_MESSAGE_LIMIT).map((message) => {
+      const element = renderMessage(message, context);
+      // Names inside the card only mention — not a stop when tabbing through the card
+      for (const author of element.querySelectorAll('.author')) author.tabIndex = -1;
+      return [message, element];
+    }),
+  );
+  list.replaceChildren(...elements.values());
+  userCard.elements = elements;
+
+  if (followsEnd) list.scrollTop = list.scrollHeight;
+  else restoreCardAnchor(list, anchor);
+}
+
+/** The first message visible in the scrolled-up card and how far below the list's top it starts. */
+function captureCardAnchor(list) {
+  const top = list.getBoundingClientRect().top;
+  const visible = [...(userCard.elements ?? [])].find(
+    ([, element]) => element.getBoundingClientRect().bottom > top,
+  );
+
+  return visible
+    ? {
+        message: visible[0],
+        offset: visible[1].getBoundingClientRect().top - top,
+        scrollTop: list.scrollTop,
+      }
+    : { message: null, offset: 0, scrollTop: list.scrollTop };
+}
+
+/** Keeps that message where it was — the list drops its oldest messages as new ones arrive. */
+function restoreCardAnchor(list, anchor) {
+  const element = anchor.message && userCard.elements.get(anchor.message);
+  if (!element) {
+    list.scrollTop = anchor.scrollTop;
+    return;
+  }
+
+  const top = list.getBoundingClientRect().top;
+  list.scrollTop += element.getBoundingClientRect().top - top - anchor.offset;
+}
+
+function createCardLine(className, text) {
+  const line = document.createElement('div');
+  line.className = className;
+  line.textContent = text;
+
+  return line;
+}
+
+function createCardActions(login) {
+  const mention = document.createElement('button');
+  mention.type = 'button';
+  mention.className = 'user-card-action';
+  mention.dataset.cardAction = 'mention';
+  mention.textContent = 'Mention';
+  mention.disabled = dom.input.disabled;
+
+  const profile = document.createElement('a');
+  profile.className = 'user-card-action';
+  profile.href = `${TWITCH_URL}/${login}`;
+  profile.target = '_blank';
+  profile.rel = 'noreferrer';
+  profile.textContent = 'Twitch profile ↗';
+
+  const actions = document.createElement('div');
+  actions.className = 'user-card-actions';
+  actions.append(mention, profile);
+
+  return actions;
+}
+
+/** "Account created 8 May 2015 (11 years ago)" */
+function describeAccountAge(createdAt) {
+  const created = new Date(createdAt);
+  const days = (Date.now() - created) / MS_PER_DAY;
+  const months = days / DAYS_PER_MONTH;
+  const age =
+    months >= MONTHS_PER_YEAR
+      ? CARD_AGE_FORMAT.format(-Math.floor(months / MONTHS_PER_YEAR), 'year')
+      : months >= 1
+        ? CARD_AGE_FORMAT.format(-Math.floor(months), 'month')
+        : CARD_AGE_FORMAT.format(-Math.floor(days), 'day');
+
+  return `Account created ${CARD_DATE_FORMAT.format(created)} (${age})`;
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Alerts: highlight words, sound and flashing taskbar button
 // ═══════════════════════════════════════════════════════════════════
 
@@ -498,6 +742,7 @@ function moderate(channel, isAffected) {
     if (isAffected(message)) markDeleted(message);
   }
   channel.pendingModeration?.push(isAffected);
+  refreshUserCard(channel); // its copies of the messages show the deletion too
 }
 
 function markDeleted(message) {
@@ -660,6 +905,7 @@ function show(channel) {
   if (channel) writer?.join(channel.login);
 
   closeEmotePicker();
+  closeUserCard();
   renderHeader();
   updateComposer();
   renderAll();
@@ -781,6 +1027,7 @@ function restyleAuthors(userIds) {
     const { userId } = author.dataset;
     if (!userIds || userIds.has(userId)) applySevenTvStyle(author, cosmetics.styleOf(userId));
   }
+  if (userCard) refreshUserCard(userCard.channel);
 }
 
 function elementOf(channel, message) {
@@ -795,6 +1042,7 @@ function addMessage(channel, message) {
   channel.messages.push(message);
   if (channel === shown) queueAppend(message);
   trimMessages(channel);
+  if (message.login === userCard?.login) refreshUserCard(channel);
 }
 
 function trimMessages(channel) {
@@ -802,10 +1050,13 @@ function trimMessages(channel) {
   const excess = channel.messages.length - limit;
   if (excess <= 0) return;
 
-  for (const message of channel.messages.splice(0, excess)) {
+  const trimmed = channel.messages.splice(0, excess);
+  for (const message of trimmed) {
     message.isTrimmed = true;
     message.element?.remove();
   }
+  // The open card lists only what the chat still keeps
+  if (trimmed.some((message) => message.login === userCard?.login)) refreshUserCard(channel);
 }
 
 /** Busy chats bring dozens of messages per second — they are added once per frame. */
@@ -895,6 +1146,7 @@ function restoreScrollAnchor(anchor) {
 
 /** Drops the rendered elements, e.g. after emotes or badges arrived — the shown chat is redrawn. */
 function invalidate(channel) {
+  refreshUserCard(channel);
   const anchor = channel === shown && !isPinned ? captureScrollAnchor() : null;
   for (const message of channel.messages) message.element = null;
   if (channel !== shown) return;
@@ -946,6 +1198,7 @@ function rerenderWhere(isAffected) {
         previous.replaceWith(elementOf(channel, message));
     }
   }
+  if (userCard) refreshUserCard(userCard.channel);
 }
 
 function invalidateAll() {
@@ -1538,7 +1791,9 @@ function bindEvents() {
   dom.list.addEventListener('click', (event) => {
     const author = event.target.closest('.author');
     if (author) {
-      insertMention(author.dataset.login);
+      // Shift+click: straight into the input, as before the user card
+      if (event.shiftKey) insertMention(author.dataset.login);
+      else openUserCard(author);
       return;
     }
 
@@ -1589,6 +1844,25 @@ function bindEvents() {
     if (dom.emotePicker.contains(event.target) || dom.emoteButton.contains(event.target)) return;
 
     closeEmotePicker();
+  });
+
+  dom.userCard.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-card-action]')?.dataset.cardAction;
+    if (action === 'close') closeUserCard();
+    if (action === 'mention' || event.target.closest('.author')) {
+      insertMention(userCard.login);
+      closeUserCard();
+    }
+  });
+  dom.userCard.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeUserCard();
+  });
+  // A click elsewhere closes the card — a click on another name opens that one instead
+  document.addEventListener('pointerdown', (event) => {
+    if (!userCard || dom.userCard.contains(event.target)) return;
+    if (event.target.closest('.message-list .author')) return;
+
+    closeUserCard();
   });
 
   dom.replyCancel.addEventListener('click', cancelReply);

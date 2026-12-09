@@ -258,6 +258,29 @@ internal sealed class TwitchClient
             .ToList();
     }
 
+    /// <summary>
+    /// What a chat's user card shows of a chatter: login, displayName, createdAt (ISO 8601), avatar (URL)
+    /// and description — null for an unknown login. Anonymous GQL; the follow date needs an integrity token.
+    /// </summary>
+    public async Task<object?> FetchChatterAsync(string login)
+    {
+        var data = await GqlAsync(new
+        {
+            query = $"query($login: String!) {{ user(login: $login) {{ login displayName createdAt profileImageURL(width: {AvatarWidth}) description }} }}",
+            variables = new { login },
+        });
+        if (data["user"] is not IDictionary user) return null;
+
+        return new
+        {
+            login = (string)user["login"],
+            displayName = user["displayName"] as string,
+            createdAt = user["createdAt"] as string,
+            avatar = user["profileImageURL"] as string,
+            description = user["description"] as string ?? "",
+        };
+    }
+
     /// <summary>The login name the auth token belongs to — the chat needs it as IRC nickname.</summary>
     public async Task<string?> FetchLoginAsync(string authToken)
     {
