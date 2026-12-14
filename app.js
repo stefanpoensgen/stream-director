@@ -13,8 +13,9 @@ const STORAGE_KEY = 'stream-director';
 const DEFAULT_MAX_PLAYERS = 14;
 // How many streams share the focus area (1 to 4)
 const VIEW_SIZES = [1, 2, 3, 4];
-// 'fixed' keeps the L shape (made for a 1920×1080 OBS scene), 'fit' fits the window
-const LAYOUT_MODES = ['fixed', 'fit'];
+// 'fixed' keeps the L shape (made for a 1920×1080 OBS scene), 'fit' fits the window,
+// 'fill' covers the window with the focus streams (edges cut off) and shows the tiles on hover
+const LAYOUT_MODES = ['fixed', 'fit', 'fill'];
 const DEFAULT_LAYOUT_MODE = 'fixed';
 // Layout modes as older versions saved them
 const LEGACY_LAYOUT_MODES = { obs: 'fixed', viewer: 'fit' };
@@ -38,6 +39,14 @@ const GRID_GAP_PX = 4;
 const FIT_TILE_MIN_WIDTH_PX = 240;
 // Fit layout: focus pictures this close in size count as equal — then the bigger tiles win
 const FOCUS_SIZE_TOLERANCE_PX = 1;
+// Fill layout: splits whose visible picture share differs this little count as equal — then
+// the streams stay side by side (two on 16:9 lose half the picture either way)
+const VISIBLE_SHARE_TOLERANCE = 0.01;
+// Fill layout: the tile strip takes at most this share of the height (its tiles shrink for it)
+const FILL_STRIP_MAX_HEIGHT_SHARE = 0.5;
+// Fill layout: one mouse wheel step moves the cut-out by this much of its range
+const CROP_STEP_PERCENT = 5;
+const CENTERED_CROP_PERCENT = 50;
 const DEFAULT_VOLUME = 1;
 // ↑/↓ move the volume by one percent, with Shift by this much
 const VOLUME_COARSE_STEP_PERCENT = 5;
@@ -56,7 +65,7 @@ const IS_DEV = new URL(location.href).searchParams.has('dev');
 
 // ─── Application State ─────────────────────────────────────────────
 const state = {
-  channels: [], // { name, volume? } — persisted in localStorage
+  channels: [], // { name, volume?, muted?, cropX?, cropY? } — persisted in localStorage
   liveSet: new Set(), // channel names with active players
   focus: null, // marked focus channel — volume keys, mute and chat act on it
   viewSize: 1, // one of VIEW_SIZES
@@ -246,6 +255,9 @@ function restoreChannels(saved) {
     const channel = { name };
     if (Number.isFinite(entry.volume)) channel.volume = Math.min(1, Math.max(0, entry.volume));
     if (entry.muted === true) channel.muted = true;
+    for (const axis of ['cropX', 'cropY']) {
+      if (Number.isFinite(entry[axis])) channel[axis] = clampPercent(entry[axis]);
+    }
     channels.push(channel);
   }
 
@@ -876,7 +888,7 @@ function setChannelVolume(name, volume) {
 
   // Snap to whole percent — no float drift from repeated ↑/↓
   const percent = Math.round(volume * 100);
-  channel.volume = Math.min(100, Math.max(0, percent)) / 100;
+  channel.volume = clampPercent(percent) / 100;
   channel.muted = false; // changing the volume unmutes, as in Windows or YouTube
 
   applyChannelAudio(name);
@@ -967,6 +979,65 @@ function showVolumeOsd(entry, text) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// Cut-out (fill layout) — per channel, remembered: overlays and HUDs sit at different edges
+// ═══════════════════════════════════════════════════════════════════
+
+/** Mouse wheel over a focus stream moves its cut-out, a double click centers it again. */
+function enableCropPanning(container, name) {
+  applyCrop(container, name);
+
+  container.addEventListener('wheel', (event) => {
+    if (!isCropped(container)) return;
+
+    const delta = event.deltaY || event.deltaX;
+    if (delta === 0) return;
+
+    panCrop(name, container, Math.sign(delta) * CROP_STEP_PERCENT);
+  });
+  container.addEventListener('dblclick', () => {
+    if (!isCropped(container)) return;
+
+    setCrop(name, container, { cropX: CENTERED_CROP_PERCENT, cropY: CENTERED_CROP_PERCENT });
+  });
+}
+
+function isCropped(container) {
+  return state.layoutMode === 'fill' && container.classList.contains('is-focus');
+}
+
+/** Moves the cut-out along the axis the picture is cut on: sideways in a narrow slot, else up/down. */
+function panCrop(name, container, stepPercent) {
+  const channel = state.channels.find((c) => c.name === name);
+  if (!channel) return;
+
+  const video = container.querySelector('video');
+  const videoAspectRatio =
+    video?.videoWidth > 0 ? video.videoWidth / video.videoHeight : VIDEO_ASPECT_RATIO;
+  const isCutSideways = container.clientWidth / container.clientHeight < videoAspectRatio;
+  const axis = isCutSideways ? 'cropX' : 'cropY';
+
+  setCrop(name, container, {
+    [axis]: clampPercent((channel[axis] ?? CENTERED_CROP_PERCENT) + stepPercent),
+  });
+}
+
+function setCrop(name, container, crop) {
+  const channel = state.channels.find((c) => c.name === name);
+  if (!channel) return;
+
+  Object.assign(channel, crop);
+  applyCrop(container, name);
+  saveState();
+}
+
+/** object-position of the cut picture (see styles.css): 0 % shows the left/top edge, 100 % the right/bottom one. */
+function applyCrop(container, name) {
+  const channel = state.channels.find((c) => c.name === name);
+  container.style.setProperty('--crop-x', `${channel?.cropX ?? CENTERED_CROP_PERCENT}%`);
+  container.style.setProperty('--crop-y', `${channel?.cropY ?? CENTERED_CROP_PERCENT}%`);
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Sidebar Collapse
 // ═══════════════════════════════════════════════════════════════════
 
@@ -999,8 +1070,10 @@ function setLayoutMode(mode) {
   saveState();
 }
 
-function toggleLayoutMode() {
-  setLayoutMode(state.layoutMode === 'fixed' ? 'fit' : 'fixed');
+/** Next mode in switch order: Fixed → Fit → Fill → Fixed. */
+function cycleLayoutMode() {
+  const next = LAYOUT_MODES[(LAYOUT_MODES.indexOf(state.layoutMode) + 1) % LAYOUT_MODES.length];
+  setLayoutMode(next);
 }
 
 function syncLayoutSwitch() {
@@ -1008,6 +1081,7 @@ function syncLayoutSwitch() {
     button.classList.toggle('is-active', button.dataset.layoutMode === state.layoutMode);
   }
   dom.app.classList.toggle('layout-fit', state.layoutMode === 'fit');
+  dom.app.classList.toggle('layout-fill', state.layoutMode === 'fill');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1093,6 +1167,12 @@ function placeGrid(focusNames, tileNames) {
     dom.content.style.gridAutoRows = '';
     dom.branding.style.gridRow = '2';
     dom.branding.style.gridColumn = '1';
+    return;
+  }
+
+  // Before the wide check: Fill covers ultrawide windows too
+  if (state.layoutMode === 'fill') {
+    layoutFill(focusNames, tileNames);
     return;
   }
 
@@ -1288,6 +1368,70 @@ function chooseFitStrip(width, height, cellCount, focusCount) {
     .reduce((best, candidate) => (candidate.tileWidth > best.tileWidth ? candidate : best));
 }
 
+/**
+ * Fill layout: the focus streams cover the whole area (cut to fit, see splitFocusArea); the
+ * branding (bottom-left, never smaller than in the other layouts — it holds the buttons) and
+ * the tiles right of it lie in a strip of rows over its bottom edge — hidden until the mouse is
+ * over it (see styles.css), so the strip takes nothing from the focus.
+ */
+function layoutFill(focusNames, tileNames) {
+  const { clientWidth: width, clientHeight: height } = dom.content;
+  const tilesWidth = width - FIT_TILE_MIN_WIDTH_PX - GRID_GAP_PX;
+  const { columns, rows, tileWidth, tileHeight } = chooseFillStrip(
+    tilesWidth,
+    height,
+    tileNames.length,
+  );
+  const brandingHeight = FIT_TILE_MIN_WIDTH_PX / VIDEO_ASPECT_RATIO;
+  const rowHeight = Math.max(
+    tileHeight,
+    Math.ceil((brandingHeight - (rows - 1) * GRID_GAP_PX) / rows),
+  );
+
+  dom.content.style.gridTemplateColumns = `${FIT_TILE_MIN_WIDTH_PX}px repeat(${columns}, ${tileWidth}px) 1fr`;
+  dom.content.style.gridTemplateRows = `1fr repeat(${rows}, ${rowHeight}px)`;
+  placeFocusArea(focusNames, '1 / -1', '1 / -1');
+
+  tileNames.forEach((name, index) => {
+    const style = players.get(name)?.container.style;
+    if (!style) return;
+
+    style.gridRow = String(Math.floor(index / columns) + 2);
+    style.gridColumn = String((index % columns) + 2);
+  });
+
+  dom.branding.style.gridRow = '2 / -1';
+  dom.branding.style.gridColumn = '1';
+}
+
+/**
+ * Rows of `tileCount` 16:9 tiles in `width` for the fill layout's strip: as wide as the fit
+ * layout's smallest ones, narrower only when the strip would take more than
+ * FILL_STRIP_MAX_HEIGHT_SHARE of the height (many tiles in a small window).
+ */
+function chooseFillStrip(width, height, tileCount) {
+  const cellCount = Math.max(1, tileCount);
+  const fittingColumns = Math.floor((width + GRID_GAP_PX) / (FIT_TILE_MIN_WIDTH_PX + GRID_GAP_PX));
+  let strip;
+  for (
+    let columns = Math.max(1, Math.min(cellCount, fittingColumns));
+    columns <= cellCount;
+    columns++
+  ) {
+    const tileWidth = Math.max(
+      1,
+      Math.min(FIT_TILE_MIN_WIDTH_PX, Math.floor((width - (columns - 1) * GRID_GAP_PX) / columns)),
+    );
+    const tileHeight = Math.floor(tileWidth / VIDEO_ASPECT_RATIO);
+    const rows = Math.ceil(cellCount / columns);
+    strip = { columns, rows, tileWidth, tileHeight };
+
+    if (rows * (tileHeight + GRID_GAP_PX) <= height * FILL_STRIP_MAX_HEIGHT_SHARE) break;
+  }
+
+  return strip;
+}
+
 function placeFocusArea(focusNames, gridColumn, gridRow) {
   for (const name of focusNames) {
     const style = players.get(name).container.style;
@@ -1299,40 +1443,100 @@ function placeFocusArea(focusNames, gridColumn, gridRow) {
 /**
  * Several focus streams share the focus grid area: sized in percent of it and offset from
  * its top-left corner (no extra grid lines, so the tile layout stays as it is). They sit in
- * one row, one column or two by two — whichever shows the largest 16:9 pictures.
+ * one row, one column or two by two — whichever shows the largest 16:9 pictures (in the fill
+ * layout: whichever cuts the least off them).
  */
 function splitFocusArea(focusNames) {
   if (focusNames.length < 2) return;
 
   // Still unsized, so the first one fills the whole area
   const area = players.get(focusNames[0]).container.getBoundingClientRect();
-  const { columns, rows } = chooseFocusSplit(area.width, area.height, focusNames.length);
-  const share = (count) => `calc((100% - ${(count - 1) * GRID_GAP_PX}px) / ${count})`;
+  const chooseSplit = state.layoutMode === 'fill' ? chooseFillSplit : chooseFocusSplit;
+  const { columns, rows, cells } = chooseSplit(area.width, area.height, focusNames.length);
+  const extent = (count, span) =>
+    `calc(${span} * (100% - ${(count - 1) * GRID_GAP_PX}px) / ${count} + ${(span - 1) * GRID_GAP_PX}px)`;
   const offset = (count, index) => `calc(${index} * (100% + ${GRID_GAP_PX}px) / ${count})`;
 
   focusNames.forEach((name, index) => {
+    const cell = cells[index];
     const style = players.get(name).container.style;
-    style.width = share(columns);
-    style.height = share(rows);
+    style.width = extent(columns, cell.columnSpan);
+    style.height = extent(rows, cell.rowSpan);
     style.justifySelf = 'start';
     style.alignSelf = 'start';
-    style.left = offset(columns, index % columns);
-    style.top = offset(rows, Math.floor(index / columns));
+    style.left = offset(columns, cell.column);
+    style.top = offset(rows, cell.row);
   });
+}
+
+/** `count` single cells of a `columns` × `rows` grid in reading order. */
+function gridSplit(columns, rows, count) {
+  const cells = Array.from({ length: count }, (_, index) => ({
+    column: index % columns,
+    row: Math.floor(index / columns),
+    columnSpan: 1,
+    rowSpan: 1,
+  }));
+
+  return { columns, rows, cells };
+}
+
+/** Ways to split the focus area for `count` streams: a row, a column, two by two. */
+function focusSplitOptions(count) {
+  const options = [gridSplit(count, 1, count), gridSplit(1, count, count)];
+  if (count > 2) options.push(gridSplit(2, 2, count));
+
+  return options;
+}
+
+/**
+ * Fill layout: only splits without an empty cell. Three streams get two by two with the
+ * first one on a whole half instead (left, or the top).
+ */
+function fillSplitOptions(count) {
+  const options = focusSplitOptions(count).filter(({ columns, rows }) => columns * rows === count);
+  if (count === 3) {
+    const half = (column, row, columnSpan, rowSpan) => ({ column, row, columnSpan, rowSpan });
+    options.push(
+      { columns: 2, rows: 2, cells: [half(0, 0, 1, 2), half(1, 0, 1, 1), half(1, 1, 1, 1)] },
+      { columns: 2, rows: 2, cells: [half(0, 0, 2, 1), half(0, 1, 1, 1), half(1, 1, 1, 1)] },
+    );
+  }
+
+  return options;
 }
 
 /** Columns × rows for `count` focus streams in an area: the arrangement with the widest 16:9 pictures. */
 function chooseFocusSplit(width, height, count) {
-  const options = [
-    { columns: count, rows: 1 },
-    { columns: 1, rows: count },
-  ];
-  if (count > 2) options.push({ columns: 2, rows: 2 });
-
-  return options.reduce((best, option) =>
+  return focusSplitOptions(count).reduce((best, option) =>
     focusPictureWidth(width, height, option) > focusPictureWidth(width, height, best)
       ? option
       : best,
+  );
+}
+
+/** Fill layout: the arrangement that cuts the least off the most cut picture. */
+function chooseFillSplit(width, height, count) {
+  return fillSplitOptions(count).reduce((best, option) =>
+    visiblePictureShare(width, height, option) >
+    visiblePictureShare(width, height, best) + VISIBLE_SHARE_TOLERANCE
+      ? option
+      : best,
+  );
+}
+
+/** Share of a 16:9 picture left visible in the most cut cell when each covers its cell. */
+function visiblePictureShare(width, height, { columns, rows, cells }) {
+  const columnWidth = (width - (columns - 1) * GRID_GAP_PX) / columns;
+  const rowHeight = (height - (rows - 1) * GRID_GAP_PX) / rows;
+  const spanned = (size, span) => span * size + (span - 1) * GRID_GAP_PX;
+
+  return Math.min(
+    ...cells.map(({ columnSpan, rowSpan }) => {
+      const aspectRatio = spanned(columnWidth, columnSpan) / spanned(rowHeight, rowSpan);
+
+      return Math.min(aspectRatio, VIDEO_ASPECT_RATIO) / Math.max(aspectRatio, VIDEO_ASPECT_RATIO);
+    }),
   );
 }
 
@@ -1419,6 +1623,7 @@ function createPlayerSlot(name) {
   // Click to focus (setFocus short-circuits if already focused)
   container.addEventListener('click', () => setFocus(name));
   enableDragAndDrop(container, name);
+  enableCropPanning(container, name);
 
   // Label overlay
   const label = document.createElement('div');
@@ -1967,7 +2172,7 @@ function handleHotkey(e) {
     case 'l':
     case 'L':
       e.preventDefault();
-      toggleLayoutMode();
+      cycleLayoutMode();
       break;
     case 'm':
     case 'M':
@@ -1991,6 +2196,10 @@ function handleHotkey(e) {
 /** Returns live channel names ordered by their position in the channel list. */
 function getOrderedLiveChannels() {
   return state.channels.map((c) => c.name).filter((n) => state.liveSet.has(n));
+}
+
+function clampPercent(value) {
+  return Math.min(100, Math.max(0, value));
 }
 
 function mod(n, m) {

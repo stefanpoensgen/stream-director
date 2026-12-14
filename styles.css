@@ -745,7 +745,8 @@ ul {
   background: var(--bg);
   transition:
     border-color var(--transition),
-    box-shadow var(--transition);
+    box-shadow var(--transition),
+    opacity var(--transition);
 }
 
 .player-slot video {
@@ -754,6 +755,36 @@ ul {
   height: 100%;
   object-fit: contain;
   background: #000;
+}
+
+/* ─── Fill Layout ────────────────────────────────────────────────── *
+ * The focus covers the whole area, cut to fit; the cut-out (--crop-x/-y, set by JS) moves with
+ * the mouse wheel. Tiles and branding lie over its bottom edge, hidden until the mouse is over
+ * one of them (still hoverable, and still playing so they show a picture right away) — or while
+ * a stream is dragged, so it can be dropped onto a tile.                                      */
+.layout-fill .player-slot.is-focus video {
+  object-fit: cover;
+  object-position: var(--crop-x) var(--crop-y);
+}
+
+.layout-fill .player-slot.is-tile,
+.layout-fill .branding {
+  z-index: 10; /* above the focus and its overlays (label, volume, badges) */
+  opacity: 0;
+}
+
+/* Fades with the rest of the chrome once the mouse rests, even over the strip (OLED) */
+.layout-fill:not(.is-idle)
+  .content:has(> .player-slot.is-tile:hover, > .branding:hover)
+  :is(.player-slot.is-tile, .branding),
+.layout-fill .content:has(> .is-dragging) :is(.player-slot.is-tile:not(.is-dragging), .branding) {
+  opacity: 1;
+}
+
+/* The strip covers the bottom-left corner — the volume overlay moves to the top */
+.layout-fill .player-slot.is-focus .volume-control {
+  top: 8px;
+  bottom: auto;
 }
 
 /* ─── Tile Slot ──────────────────────────────────────────────────── */

@@ -11,7 +11,7 @@ StreamDirector shows up to 14 Twitch channels in one 1920×1080 window: one larg
 
 ## Features
 
-- **Multiview** — up to 14 streams, in a fixed L-shaped layout (e.g. for a 1920×1080 OBS scene) or in a layout that fits your window (also portrait)
+- **Multiview** — up to 14 streams, in a fixed L-shaped layout (e.g. for a 1920×1080 OBS scene), in a layout that fits your window (also portrait) or one that fills it edge to edge
 - **Seamless focus switch** — the new focus becomes sharp within ~2 seconds, without picture or sound gaps
 - **Efficient** — tiles play in 360p, only the focus in source quality; no heavy Twitch embeds
 - **Per-channel volume** — streamers differ in loudness; each channel remembers its own volume
@@ -62,13 +62,13 @@ Tips for a clean picture:
 | `M`       | Mute/unmute the focus                     |
 | `F`       | Back to the previously focused channel    |
 | `1` – `4` | How many streams share the focus          |
-| `L`       | Switch between the fixed and fit layout   |
+| `L`       | Switch layout: Fixed → Fit → Fill         |
 | `S`       | Show/hide the sidebar                     |
 | `C`       | Open the chat window                      |
 | `F11`     | Fullscreen on/off                         |
 | `Escape`  | Close the import dialog                   |
 
-Buttons in the bottom-left corner: **Menu** / **Hide menu** (channel list), **Chat** (chat of the marked stream in its own window), **1** – **4** (how many streams share the focus, all of them audible), **Fixed** / **Fit** (layout) and **Twitch login** / **Twitch logout**.
+Buttons in the bottom-left corner: **Menu** / **Hide menu** (channel list), **Chat** (chat of the marked stream in its own window), **1** – **4** (how many streams share the focus, all of them audible), **Fixed** / **Fit** / **Fill** (layout) and **Twitch login** / **Twitch logout**.
 
 In the chat window: **☺** opens the emote picker, `Tab` completes emotes and names (`@` for names only), `↑` recalls sent messages, `Ctrl` + mouse wheel scales the text, a click on a name mentions it and **↩** on a message replies to it. Scrolling up pauses the chat.
 
@@ -84,7 +84,9 @@ Once the mouse has rested for 3 seconds the corner with the logo and buttons fad
 
 **Fit** (`L`) is for watching on your own screen: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
 
-**Ultrawide** windows (wider than about 2.1:1, e.g. 3440×1440 in fullscreen) use the same layout in both modes: the focus in the middle at full height, tiles alternating left and right of it, logo and buttons at the bottom of the left column.
+**Fill** covers the whole window with the streams in focus and cuts off what does not fit, e.g. two streams side by side at full height. The mouse wheel over a stream moves its cut-out (sideways or up and down, remembered per channel), a double click centers it again. The tiles and the buttons appear at the bottom edge while the mouse is over them.
+
+**Ultrawide** windows (wider than about 2.1:1, e.g. 3440×1440 in fullscreen) use the same layout in Fixed and Fit: the focus in the middle at full height, tiles alternating left and right of it, logo and buttons at the bottom of the left column.
 
 With several streams in focus they sit in a row, a column or two by two, whichever shows them largest. The layout follows the window size (F11, sidebar, resizing); players keep running.
 
