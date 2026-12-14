@@ -104,6 +104,7 @@ function cacheDom() {
   dom.channelList = document.getElementById('channel-list');
   dom.channelTooltip = document.getElementById('channel-tooltip');
   dom.sidebarToggle = document.getElementById('sidebar-toggle');
+  dom.sidebarClose = document.getElementById('sidebar-close');
   dom.addChannelForm = document.getElementById('add-channel-form');
   dom.addChannelInput = document.getElementById('add-channel-input');
   dom.twitchLogin = document.getElementById('twitch-login');
@@ -2127,6 +2128,7 @@ function bindEvents() {
 
   // Sidebar toggle
   dom.sidebarToggle.addEventListener('click', toggleSidebar);
+  dom.sidebarClose.addEventListener('click', toggleSidebar);
   dom.twitchLogin.addEventListener('click', toggleLogin);
   dom.chatBtn.addEventListener('click', openChat);
   chatSync.addEventListener('message', ({ data }) => {

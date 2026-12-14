@@ -202,9 +202,27 @@ ul {
 .sidebar-header {
   padding: 14px 12px 10px;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
   border-bottom: 1px solid var(--border);
+}
+
+.sidebar-close {
+  flex-shrink: 0;
+  width: 24px;
+  height: 32px;
+  color: var(--text-dim);
+  font-size: 20px;
+  line-height: 1;
+  border-radius: var(--radius);
+  transition:
+    color var(--transition),
+    background var(--transition);
+}
+
+.sidebar-close:hover {
+  color: var(--text);
+  background: var(--surface-hover);
 }
 
 .logo-accent {
@@ -213,6 +231,8 @@ ul {
 
 /* Add channel form */
 .add-channel {
+  flex: 1;
+  min-width: 0;
   display: flex;
   gap: 6px;
 }
