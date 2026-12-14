@@ -84,7 +84,7 @@ Once the mouse has rested for 3 seconds the corner with the logo and buttons fad
 
 **Fit** (`L`) is for watching on your own screen: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
 
-**Fill** covers the whole window with the streams in focus and cuts off what does not fit, e.g. two streams side by side at full height. The mouse wheel over a stream moves its cut-out (sideways or up and down, remembered per channel), a double click centers it again. The tiles and the buttons appear at the bottom edge while the mouse is over them.
+**Fill** covers the whole window with the streams in focus and cuts off what does not fit, e.g. two streams side by side at full height. Dragging a stream moves its cut-out (remembered per channel), so does the mouse wheel; a double click centers it again. To move a stream in focus to another slot, hold `Shift` while dragging it. The tiles and the buttons appear at the bottom edge while the mouse is over them.
 
 **Ultrawide** windows (wider than about 2.1:1, e.g. 3440×1440 in fullscreen) use the same layout in Fixed and Fit: the focus in the middle at full height, tiles alternating left and right of it, logo and buttons at the bottom of the left column.
 

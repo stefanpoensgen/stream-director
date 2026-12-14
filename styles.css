@@ -740,6 +740,7 @@ ul {
 /* ─── Player Slot (shared) ───────────────────────────────────────── */
 .player-slot {
   position: relative;
+  container-type: inline-size; /* the focus label moves below the volume overlay when narrow */
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--bg);
@@ -758,13 +759,21 @@ ul {
 }
 
 /* ─── Fill Layout ────────────────────────────────────────────────── *
- * The focus covers the whole area, cut to fit; the cut-out (--crop-x/-y, set by JS) moves with
- * the mouse wheel. Tiles and branding lie over its bottom edge, hidden until the mouse is over
+ * The focus covers the whole area, cut to fit; the cut-out (--crop-x/-y, set by JS) moves by
+ * dragging or with the mouse wheel. Tiles and branding lie over its bottom edge, hidden until the mouse is over
  * one of them (still hoverable, and still playing so they show a picture right away) — or while
  * a stream is dragged, so it can be dropped onto a tile.                                      */
 .layout-fill .player-slot.is-focus video {
   object-fit: cover;
   object-position: var(--crop-x) var(--crop-y);
+}
+
+.app.layout-fill .player-slot.is-focus {
+  cursor: grab;
+}
+
+.app.layout-fill .player-slot.is-focus.is-panning {
+  cursor: grabbing;
 }
 
 .layout-fill .player-slot.is-tile,
@@ -779,12 +788,6 @@ ul {
   :is(.player-slot.is-tile, .branding),
 .layout-fill .content:has(> .is-dragging) :is(.player-slot.is-tile:not(.is-dragging), .branding) {
   opacity: 1;
-}
-
-/* The strip covers the bottom-left corner — the volume overlay moves to the top */
-.layout-fill .player-slot.is-focus .volume-control {
-  top: 8px;
-  bottom: auto;
 }
 
 /* ─── Tile Slot ──────────────────────────────────────────────────── */
@@ -869,6 +872,17 @@ ul {
   right: 0;
   bottom: auto;
   left: auto;
+  max-width: calc(100% - 296px); /* ends before the volume overlay top-left */
+}
+
+/* Too narrow for both side by side: the label goes below the volume overlay */
+@container (width < 600px) {
+  .player-slot.is-focus .player-label {
+    top: 46px;
+    right: 8px;
+    max-width: calc(100% - 16px);
+    border-radius: 4px;
+  }
   border-radius: 0 0 0 4px;
 }
 
@@ -877,9 +891,10 @@ ul {
 }
 
 /* ─── Volume Overlay (focus, on hover) ───────────────────────────── */
+/* Top-left in every layout: the fill layout's tile strip covers the bottom edge */
 .volume-control {
   position: absolute;
-  bottom: 8px;
+  top: 8px;
   left: 8px;
   display: flex;
   align-items: center;

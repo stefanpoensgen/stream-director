@@ -47,6 +47,8 @@ const FILL_STRIP_MAX_HEIGHT_SHARE = 0.5;
 // Fill layout: one mouse wheel step moves the cut-out by this much of its range
 const CROP_STEP_PERCENT = 5;
 const CENTERED_CROP_PERCENT = 50;
+// Fill layout: a press on a focus stream becomes a drag of its cut-out after this much movement
+const PAN_THRESHOLD_PX = 4;
 const DEFAULT_VOLUME = 1;
 // ↑/↓ move the volume by one percent, with Shift by this much
 const VOLUME_COARSE_STEP_PERCENT = 5;
@@ -982,9 +984,71 @@ function showVolumeOsd(entry, text) {
 // Cut-out (fill layout) — per channel, remembered: overlays and HUDs sit at different edges
 // ═══════════════════════════════════════════════════════════════════
 
-/** Mouse wheel over a focus stream moves its cut-out, a double click centers it again. */
+/**
+ * Dragging a focus stream moves its cut-out (Shift + drag still moves the stream to another
+ * slot), so does the mouse wheel; a double click centers it again.
+ */
 function enableCropPanning(container, name) {
   applyCrop(container, name);
+
+  // The click ending a drag must not mark the stream
+  let didPan = false;
+
+  container.addEventListener('pointerdown', (event) => {
+    didPan = false;
+    const isPanStart =
+      isCropped(container) &&
+      event.button === 0 &&
+      !event.shiftKey &&
+      !event.target.closest('.volume-control');
+    if (!isPanStart) return;
+
+    const channel = state.channels.find((c) => c.name === name);
+    if (!channel) return;
+
+    const overflow = cutOverflow(container);
+    const start = {
+      x: event.clientX,
+      y: event.clientY,
+      cropX: channel.cropX ?? CENTERED_CROP_PERCENT,
+      cropY: channel.cropY ?? CENTERED_CROP_PERCENT,
+    };
+
+    container.draggable = false;
+    container.setPointerCapture(event.pointerId);
+    container.classList.add('is-panning');
+
+    const pan = (moveEvent) => {
+      const dx = moveEvent.clientX - start.x;
+      const dy = moveEvent.clientY - start.y;
+      if (!didPan && Math.hypot(dx, dy) < PAN_THRESHOLD_PX) return;
+
+      // The picture follows the mouse: dragging right shows more of its left side
+      didPan = true;
+      const crop = {};
+      if (overflow.x > 0) crop.cropX = clampPercent(start.cropX - (dx / overflow.x) * 100);
+      if (overflow.y > 0) crop.cropY = clampPercent(start.cropY - (dy / overflow.y) * 100);
+      setCrop(name, container, crop);
+    };
+    const end = () => {
+      container.removeEventListener('pointermove', pan);
+      container.removeEventListener('pointerup', end);
+      container.removeEventListener('pointercancel', end);
+      container.draggable = true;
+      container.classList.remove('is-panning');
+    };
+
+    container.addEventListener('pointermove', pan);
+    container.addEventListener('pointerup', end);
+    container.addEventListener('pointercancel', end);
+  });
+  container.addEventListener(
+    'click',
+    (event) => {
+      if (didPan) event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
 
   container.addEventListener('wheel', (event) => {
     if (!isCropped(container)) return;
@@ -1005,16 +1069,28 @@ function isCropped(container) {
   return state.layoutMode === 'fill' && container.classList.contains('is-focus');
 }
 
+/** How many pixels of the covering picture are cut off, sideways and up/down (one is 0). */
+function cutOverflow(container) {
+  const video = container.querySelector('video');
+  const hasSize = video?.videoWidth > 0;
+  const videoWidth = hasSize ? video.videoWidth : VIDEO_ASPECT_RATIO;
+  const videoHeight = hasSize ? video.videoHeight : 1;
+  const { clientWidth: width, clientHeight: height } = container;
+  const scale = Math.max(width / videoWidth, height / videoHeight);
+
+  return {
+    x: Math.max(0, videoWidth * scale - width),
+    y: Math.max(0, videoHeight * scale - height),
+  };
+}
+
 /** Moves the cut-out along the axis the picture is cut on: sideways in a narrow slot, else up/down. */
 function panCrop(name, container, stepPercent) {
   const channel = state.channels.find((c) => c.name === name);
   if (!channel) return;
 
-  const video = container.querySelector('video');
-  const videoAspectRatio =
-    video?.videoWidth > 0 ? video.videoWidth / video.videoHeight : VIDEO_ASPECT_RATIO;
-  const isCutSideways = container.clientWidth / container.clientHeight < videoAspectRatio;
-  const axis = isCutSideways ? 'cropX' : 'cropY';
+  const overflow = cutOverflow(container);
+  const axis = overflow.x > overflow.y ? 'cropX' : 'cropY';
 
   setCrop(name, container, {
     [axis]: clampPercent((channel[axis] ?? CENTERED_CROP_PERCENT) + stepPercent),
