@@ -200,17 +200,28 @@ ul {
 }
 
 .sidebar-header {
-  padding: 14px 12px 10px;
+  padding: 8px 12px 10px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 6px;
   border-bottom: 1px solid var(--border);
 }
 
+/* "Channels" and the × closing the list, like a panel title */
+.sidebar-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+}
+
 .sidebar-close {
-  flex-shrink: 0;
   width: 24px;
-  height: 32px;
+  height: 24px;
+  margin-right: 4px; /* centered above the + button */
   color: var(--text-dim);
   font-size: 20px;
   line-height: 1;
@@ -231,8 +242,6 @@ ul {
 
 /* Add channel form */
 .add-channel {
-  flex: 1;
-  min-width: 0;
   display: flex;
   gap: 6px;
 }

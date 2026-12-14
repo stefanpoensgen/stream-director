@@ -12,6 +12,12 @@
       <!-- Sidebar -->
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
+          <div class="sidebar-title">
+            <span>Channels</span>
+            <button class="sidebar-close" id="sidebar-close" title="Hide the channel list (S)">
+              &times;
+            </button>
+          </div>
           <form class="add-channel" id="add-channel-form" autocomplete="off">
             <input
               type="text"
@@ -22,9 +28,6 @@
             />
             <button type="submit" class="add-channel-btn" title="Add channel">+</button>
           </form>
-          <button class="sidebar-close" id="sidebar-close" title="Hide the channel list (S)">
-            &times;
-          </button>
         </div>
         <ul class="channel-list" id="channel-list"></ul>
         <div class="sidebar-footer">
