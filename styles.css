@@ -162,6 +162,17 @@ ul {
   background: var(--surface-hover);
 }
 
+.segmented svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+}
+
+/* Only the fill layout splits the window itself */
+.app:not(.layout-fill) .split-switch {
+  display: none;
+}
+
 .segmented button.is-active {
   position: relative; /* the accent border above the neighbours' */
   color: var(--marker);

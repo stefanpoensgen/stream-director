@@ -46,8 +46,8 @@
           <button class="footer-btn hidden" id="reset-window">Reset window to Full HD</button>
           <span class="hotkey-hint"
             >&larr;&rarr; cycle &middot; &uarr;&darr; volume &middot; M mute &middot; F last
-            &middot; 1&ndash;4 view &middot; L layout &middot; S sidebar &middot; C chat &middot;
-            F11 fullscreen</span
+            &middot; 1&ndash;4 view &middot; L layout &middot; R split &middot; S sidebar &middot; C
+            chat &middot; F11 fullscreen</span
           >
         </div>
       </aside>
@@ -105,6 +105,21 @@
                 title="Fills the window, the edges cut off — drag a stream (or the mouse wheel) to move the cut-out, double click centers it, Shift + drag moves the stream; the tiles show at the bottom edge (L)"
               >
                 Fill
+              </button>
+            </div>
+            <!-- Fill layout only (styles.css): how the streams in focus share the window -->
+            <div class="segmented split-switch" id="split-switch">
+              <button data-fill-split="columns" title="Streams side by side (R)">
+                <svg viewBox="0 0 14 10" width="14" height="10" aria-hidden="true">
+                  <rect x="0.5" y="0.5" width="13" height="9" rx="1" />
+                  <line x1="7" y1="0.5" x2="7" y2="9.5" />
+                </svg>
+              </button>
+              <button data-fill-split="rows" title="Streams on top of each other (R)">
+                <svg viewBox="0 0 14 10" width="14" height="10" aria-hidden="true">
+                  <rect x="0.5" y="0.5" width="13" height="9" rx="1" />
+                  <line x1="0.5" y1="5" x2="13.5" y2="5" />
+                </svg>
               </button>
             </div>
             <button

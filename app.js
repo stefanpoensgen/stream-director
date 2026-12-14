@@ -39,9 +39,9 @@ const GRID_GAP_PX = 4;
 const FIT_TILE_MIN_WIDTH_PX = 240;
 // Fit layout: focus pictures this close in size count as equal — then the bigger tiles win
 const FOCUS_SIZE_TOLERANCE_PX = 1;
-// Fill layout: splits whose visible picture share differs this little count as equal — then
-// the streams stay side by side (two on 16:9 lose half the picture either way)
-const VISIBLE_SHARE_TOLERANCE = 0.01;
+// Fill layout: the focus area halves side by side ('columns') or on top of each other ('rows')
+const FILL_SPLITS = ['columns', 'rows'];
+const DEFAULT_FILL_SPLIT = 'columns';
 // Fill layout: the tile strip takes at most this share of the height (its tiles shrink for it)
 const FILL_STRIP_MAX_HEIGHT_SHARE = 0.5;
 // Fill layout: one mouse wheel step moves the cut-out by this much of its range
@@ -76,6 +76,7 @@ const state = {
   lastFocus: null, // previous focus for 'F' hotkey recall
   sidebarCollapsed: false, // sidebar visibility
   layoutMode: DEFAULT_LAYOUT_MODE, // one of LAYOUT_MODES
+  fillSplit: DEFAULT_FILL_SPLIT, // one of FILL_SPLITS
   notifyLive: true, // Windows notification when a channel goes live
   mining: false, // channel points, streaks and drops for the streams in focus (see channel-points.js)
 };
@@ -110,6 +111,7 @@ function cacheDom() {
   dom.twitchLogin = document.getElementById('twitch-login');
   dom.branding = document.getElementById('branding');
   dom.layoutSwitch = document.getElementById('layout-switch');
+  dom.splitSwitch = document.getElementById('split-switch');
   dom.chatBtn = document.getElementById('chat-btn');
   dom.importBtn = document.getElementById('import-btn');
   dom.notifyLiveBtn = document.getElementById('notify-live-btn');
@@ -134,6 +136,7 @@ function init() {
   applySidebarState();
   syncViewSwitch();
   syncLayoutSwitch();
+  syncSplitSwitch();
   syncNotifyButton();
   trackIdle();
 
@@ -230,6 +233,7 @@ function saveState() {
           lastFocus: state.lastFocus,
           sidebarCollapsed: state.sidebarCollapsed,
           layoutMode: state.layoutMode,
+          fillSplit: state.fillSplit,
           notifyLive: state.notifyLive,
           mining: state.mining,
         }),
@@ -286,6 +290,7 @@ function restoreState() {
     state.sidebarCollapsed = data.sidebarCollapsed === true;
     const layoutMode = LEGACY_LAYOUT_MODES[data.layoutMode] ?? data.layoutMode;
     state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : DEFAULT_LAYOUT_MODE;
+    state.fillSplit = FILL_SPLITS.includes(data.fillSplit) ? data.fillSplit : DEFAULT_FILL_SPLIT;
     state.notifyLive = data.notifyLive !== false;
     state.mining = data.mining === true;
 
@@ -1161,6 +1166,21 @@ function syncLayoutSwitch() {
   dom.app.classList.toggle('layout-fill', state.layoutMode === 'fill');
 }
 
+function setFillSplit(split) {
+  if (split === state.fillSplit) return;
+
+  state.fillSplit = split;
+  syncSplitSwitch();
+  updateGridLayout();
+  saveState();
+}
+
+function syncSplitSwitch() {
+  for (const button of dom.splitSwitch.children) {
+    button.classList.toggle('is-active', button.dataset.fillSplit === state.fillSplit);
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // Idle Hiding
 // ═══════════════════════════════════════════════════════════════════
@@ -1521,15 +1541,17 @@ function placeFocusArea(focusNames, gridColumn, gridRow) {
  * Several focus streams share the focus grid area: sized in percent of it and offset from
  * its top-left corner (no extra grid lines, so the tile layout stays as it is). They sit in
  * one row, one column or two by two — whichever shows the largest 16:9 pictures (in the fill
- * layout: whichever cuts the least off them).
+ * layout: as the user chose, see chooseFillSplit).
  */
 function splitFocusArea(focusNames) {
   if (focusNames.length < 2) return;
 
   // Still unsized, so the first one fills the whole area
   const area = players.get(focusNames[0]).container.getBoundingClientRect();
-  const chooseSplit = state.layoutMode === 'fill' ? chooseFillSplit : chooseFocusSplit;
-  const { columns, rows, cells } = chooseSplit(area.width, area.height, focusNames.length);
+  const { columns, rows, cells } =
+    state.layoutMode === 'fill'
+      ? chooseFillSplit(focusNames.length)
+      : chooseFocusSplit(area.width, area.height, focusNames.length);
   const extent = (count, span) =>
     `calc(${span} * (100% - ${(count - 1) * GRID_GAP_PX}px) / ${count} + ${(span - 1) * GRID_GAP_PX}px)`;
   const offset = (count, index) => `calc(${index} * (100% + ${GRID_GAP_PX}px) / ${count})`;
@@ -1566,23 +1588,6 @@ function focusSplitOptions(count) {
   return options;
 }
 
-/**
- * Fill layout: only splits without an empty cell. Three streams get two by two with the
- * first one on a whole half instead (left, or the top).
- */
-function fillSplitOptions(count) {
-  const options = focusSplitOptions(count).filter(({ columns, rows }) => columns * rows === count);
-  if (count === 3) {
-    const half = (column, row, columnSpan, rowSpan) => ({ column, row, columnSpan, rowSpan });
-    options.push(
-      { columns: 2, rows: 2, cells: [half(0, 0, 1, 2), half(1, 0, 1, 1), half(1, 1, 1, 1)] },
-      { columns: 2, rows: 2, cells: [half(0, 0, 2, 1), half(0, 1, 1, 1), half(1, 1, 1, 1)] },
-    );
-  }
-
-  return options;
-}
-
 /** Columns × rows for `count` focus streams in an area: the arrangement with the widest 16:9 pictures. */
 function chooseFocusSplit(width, height, count) {
   return focusSplitOptions(count).reduce((best, option) =>
@@ -1592,29 +1597,22 @@ function chooseFocusSplit(width, height, count) {
   );
 }
 
-/** Fill layout: the arrangement that cuts the least off the most cut picture. */
-function chooseFillSplit(width, height, count) {
-  return fillSplitOptions(count).reduce((best, option) =>
-    visiblePictureShare(width, height, option) >
-    visiblePictureShare(width, height, best) + VISIBLE_SHARE_TOLERANCE
-      ? option
-      : best,
-  );
-}
+/**
+ * Fill layout: the user's split, so the streams stay put when the window or the sidebar
+ * changes size. The area halves left/right ('columns') or top/bottom ('rows'); the third
+ * stream shares the second half with the second, the fourth makes it two by two.
+ */
+function chooseFillSplit(count) {
+  const isSideBySide = state.fillSplit === 'columns';
+  if (count === 2) return isSideBySide ? gridSplit(2, 1, 2) : gridSplit(1, 2, 2);
+  if (count === 4) return gridSplit(2, 2, 4);
 
-/** Share of a 16:9 picture left visible in the most cut cell when each covers its cell. */
-function visiblePictureShare(width, height, { columns, rows, cells }) {
-  const columnWidth = (width - (columns - 1) * GRID_GAP_PX) / columns;
-  const rowHeight = (height - (rows - 1) * GRID_GAP_PX) / rows;
-  const spanned = (size, span) => span * size + (span - 1) * GRID_GAP_PX;
+  const cell = (column, row, columnSpan, rowSpan) => ({ column, row, columnSpan, rowSpan });
+  const cells = isSideBySide
+    ? [cell(0, 0, 1, 2), cell(1, 0, 1, 1), cell(1, 1, 1, 1)]
+    : [cell(0, 0, 2, 1), cell(0, 1, 1, 1), cell(1, 1, 1, 1)];
 
-  return Math.min(
-    ...cells.map(({ columnSpan, rowSpan }) => {
-      const aspectRatio = spanned(columnWidth, columnSpan) / spanned(rowHeight, rowSpan);
-
-      return Math.min(aspectRatio, VIDEO_ASPECT_RATIO) / Math.max(aspectRatio, VIDEO_ASPECT_RATIO);
-    }),
-  );
+  return { columns: 2, rows: 2, cells };
 }
 
 /** Width of each 16:9 picture when the area is split into `columns` × `rows` focus streams. */
@@ -2138,6 +2136,10 @@ function bindEvents() {
     const mode = event.target.closest('[data-layout-mode]')?.dataset.layoutMode;
     if (LAYOUT_MODES.includes(mode)) setLayoutMode(mode);
   });
+  dom.splitSwitch.addEventListener('click', (event) => {
+    const split = event.target.closest('[data-fill-split]')?.dataset.fillSplit;
+    if (FILL_SPLITS.includes(split)) setFillSplit(split);
+  });
   dom.viewSwitch.addEventListener('click', (event) => {
     const size = Number(event.target.closest('[data-view-size]')?.dataset.viewSize);
     if (VIEW_SIZES.includes(size)) setViewSize(size);
@@ -2214,6 +2216,8 @@ function bindEvents() {
 function handleHotkey(e) {
   // Ignore when typing in inputs
   if (e.target.matches('input, textarea, select')) return;
+  // Ctrl/Alt/Meta combinations belong to the browser (Ctrl+R reloads, Ctrl+C copies) — Shift is ours
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
 
   switch (e.key) {
     case 'ArrowLeft':
@@ -2251,6 +2255,11 @@ function handleHotkey(e) {
     case 'L':
       e.preventDefault();
       cycleLayoutMode();
+      break;
+    case 'r':
+    case 'R':
+      e.preventDefault();
+      setFillSplit(state.fillSplit === 'columns' ? 'rows' : 'columns');
       break;
     case 'm':
     case 'M':
