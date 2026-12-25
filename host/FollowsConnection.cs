@@ -37,8 +37,7 @@ internal sealed class FollowsConnection
     // Who you follow rarely changes; the live state is fetched every time
     private static readonly TimeSpan FollowedChannelsMaxAge = TimeSpan.FromMinutes(10);
 
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamDirector", "follows.dat");
+    private static readonly string StorePath = AppPaths.InDataFolder("follows.dat");
 
     private readonly TwitchClient _twitch;
     private readonly HttpClient _http = new();

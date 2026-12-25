@@ -4,7 +4,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -94,8 +93,7 @@ internal sealed class MainForm : Form
 
     private async Task InitializeWebViewAsync()
     {
-        var userDataFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamDirector", "WebView2");
+        var userDataFolder = AppPaths.InDataFolder("WebView2");
         CoreWebView2Environment.SetLoaderDllFolderPath(EmbeddedFiles.ExtractWebView2Loader());
         var options = new CoreWebView2EnvironmentOptions(BrowserArguments);
         var environment = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);

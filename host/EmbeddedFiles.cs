@@ -69,11 +69,7 @@ internal static class EmbeddedFiles
         var loader = Read($"native/{architecture}/{LoaderFileName}")
             ?? throw new InvalidOperationException($"{LoaderFileName} for {architecture} is not embedded");
 
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "StreamDirector",
-            "WebView2Loader",
-            $"{architecture}-{ShortHash(loader)}");
+        var folder = AppPaths.InDataFolder("WebView2Loader", $"{architecture}-{ShortHash(loader)}");
         var target = Path.Combine(folder, LoaderFileName);
         if (File.Exists(target)) return folder;
 

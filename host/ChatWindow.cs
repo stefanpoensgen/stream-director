@@ -26,8 +26,7 @@ internal sealed class ChatWindow : Form
 
     private static readonly Color BackgroundColor = Color.Black;
 
-    private static readonly string BoundsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamDirector", "chat-window.json");
+    private static readonly string BoundsPath = AppPaths.InDataFolder("chat-window.json");
 
     private readonly CoreWebView2Environment _environment;
     private readonly AppRequestHandler _requestHandler;

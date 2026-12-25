@@ -67,8 +67,7 @@ internal sealed class ChannelPointsMiner : IDisposable
     private static readonly Regex SpadeUrlPattern = new("\"spade_url\":\"(.*?)\"");
     private static readonly Regex BuildIdPattern = new(@"window\.__twilightBuildID\s*=\s*""([0-9a-fA-F\-]{36})""");
 
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StreamDirector", "points.dat");
+    private static readonly string StorePath = AppPaths.InDataFolder("points.dat");
 
     private readonly TwitchClient _twitch;
     private readonly HttpClient _http = new(new HttpClientHandler
