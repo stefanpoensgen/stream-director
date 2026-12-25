@@ -60,6 +60,14 @@ internal sealed class TwitchClient
         }
         """;
 
+    private const string SearchQuery = """
+        query SearchSuggestions($query: String!) {
+          searchSuggestions(queryFragment: $query, withOfflineChannelContent: true) {
+            edges { node { content { ... on SearchSuggestionChannel { login isLive user { displayName } } } } }
+          }
+        }
+        """;
+
     private const string PlaybackTokenField = "streamPlaybackAccessToken";
 
     private const string LiveStreamFields =
@@ -137,6 +145,26 @@ internal sealed class TwitchClient
                 game = (live.Stream["game"] as IDictionary)?["displayName"] as string,
                 viewers = live.Stream["viewersCount"] as int? ?? 0,
                 liveWith = liveWith.TryGetValue((string)live.User["id"], out var partners) ? partners : null,
+            })
+            .ToList();
+    }
+
+    /// <summary>Channels Twitch suggests for the beginning of a name: login, displayName, live.</summary>
+    public async Task<List<object>> SearchChannelsAsync(string query)
+    {
+        var data = await GqlAsync(new { query = SearchQuery, variables = new { query } });
+        var edges = (data["searchSuggestions"] as IDictionary)?["edges"] as ICollection ?? Array.Empty<object>();
+
+        // Categories are suggested too — they have no login
+        return edges
+            .OfType<IDictionary>()
+            .Select(edge => (edge["node"] as IDictionary)?["content"] as IDictionary)
+            .Where(content => content?["login"] is string)
+            .Select(content => (object)new
+            {
+                login = (string)content!["login"],
+                displayName = (content["user"] as IDictionary)?["displayName"] as string,
+                live = content["isLive"] is true,
             })
             .ToList();
     }

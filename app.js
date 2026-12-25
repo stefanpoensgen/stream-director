@@ -4,6 +4,7 @@
 
 import { createAudioRelay } from './audio-relay.js';
 import { createChannelPoints } from './channel-points.js';
+import { createChannelSearch } from './channel-search.js';
 import { CHAT_SYNC_CHANNEL, CHAT_SYNC_TYPES } from './chat-sync.js';
 import { createLiveNotifier } from './live-notifier.js';
 import { createPlayer } from './player.js';
@@ -117,6 +118,7 @@ function cacheDom() {
   dom.sidebarClose = document.getElementById('sidebar-close');
   dom.addChannelForm = document.getElementById('add-channel-form');
   dom.addChannelInput = document.getElementById('add-channel-input');
+  dom.searchResults = document.getElementById('search-results');
   dom.twitchLogin = document.getElementById('twitch-login');
   dom.twitchLogout = document.getElementById('twitch-logout');
   dom.branding = document.getElementById('branding');
@@ -2198,8 +2200,19 @@ function hideChannelTooltip() {
 
 function bindEvents() {
   // Add channel form
+  const search = createChannelSearch({
+    input: dom.addChannelInput,
+    list: dom.searchResults,
+    isKnown: (login) => state.channels.some((channel) => channel.name === login),
+    createAvatar: (login) => createAvatar(login, 'channel-avatar'),
+    onPick: (login) => {
+      addChannel(login);
+      dom.addChannelInput.value = '';
+    },
+  });
   dom.addChannelForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    search.close();
     const input = dom.addChannelInput;
     if (addChannel(input.value)) {
       input.value = '';

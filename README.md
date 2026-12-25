@@ -31,7 +31,7 @@ Download `StreamDirector-<version>.exe` from the [latest release](https://github
 ## Getting started
 
 1. Open the channel list with **Menu** (bottom-left) or `S`; **Hide menu** closes it again.
-2. Add channels: type a name and press **+**, or use **Import** to paste a whole list (one per line). Ready-made lists for upcoming events are in the [Discussions](https://github.com/stefanpoensgen/stream-director/discussions).
+2. Add channels: type the beginning of a name and pick a suggestion (or type the whole name and press **+**), or use **Import** to paste a whole list (one per line). Ready-made lists for upcoming events are in the [Discussions](https://github.com/stefanpoensgen/stream-director/discussions).
 3. Switch channels on with the toggle next to their name. **LIVE** marks channels that are streaming right now; an offline one starts by itself as soon as it goes live.
 4. Click a channel (in the sidebar or a tile) to put it in focus — the focus is the only stream with sound. Hover a live channel in the list to see its category, title, viewers and who it is live with (Twitch Stream Together).
 5. The channels you follow on Twitch appear in the same list with a dimmed name — live ones on top. Click **Show followed channels** at the end of the list once and confirm on Twitch — StreamDirector asks only for permission to read your follows. Switch a followed channel on to add and start it, or click its name to add it and put it in focus.
@@ -149,6 +149,7 @@ host/                    C# WebView2 host
   EmbeddedFiles.cs       Single-file support (embedded frontend, WebView2 assemblies and loader)
   NativeMethods.cs       Win32 helpers (icon, dark title bar)
 index.html, app.js       Frontend: state, layout, players, volume, hotkeys
+channel-search.js        Suggestions while adding a channel
 hermes.js                Twitch's live events by topic (polls, predictions, …)
 player.js                HLS player per channel (360p tile / source focus)
 audio-relay.js           Routes player audio via Web Audio to the host
@@ -176,6 +177,7 @@ vendor/hls.light.mjs     Vendored hls.js
 | Endpoint                          | Purpose                                                                |
 | --------------------------------- | ---------------------------------------------------------------------- |
 | `GET /api/live?channels=a,b`      | Which of the channels are streaming, with title, category and viewers  |
+| `GET /api/search?q=…`             | Channels Twitch suggests for the beginning of a name                   |
 | `GET /api/playlist/<name>.m3u8`   | HLS master playlist (with Turbo token if any)                          |
 | `GET /api/auth`                   | `{ loggedIn, expired }` — expired: Twitch no longer accepts the login  |
 | `POST /api/logout`                | Drop the Twitch session, the follows and the channel points connection |

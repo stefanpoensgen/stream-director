@@ -25,8 +25,18 @@
               class="add-channel-input"
               placeholder="Add channel…"
               pattern="[a-zA-Z0-9_]+"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="search-results"
+              aria-expanded="false"
             />
             <button type="submit" class="add-channel-btn" title="Add channel">+</button>
+            <ul
+              class="search-results hidden"
+              id="search-results"
+              role="listbox"
+              aria-label="Suggestions"
+            ></ul>
           </form>
         </div>
         <ul class="channel-list" id="channel-list"></ul>

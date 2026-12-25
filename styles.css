@@ -268,6 +268,7 @@ ul {
 
 /* Add channel form */
 .add-channel {
+  position: relative; /* anchor of the suggestions */
   display: flex;
   gap: 6px;
 }
@@ -308,6 +309,47 @@ ul {
 
 .add-channel-btn:hover {
   background: var(--accent-hover);
+}
+
+/* Suggestions while typing, over the channel list */
+.search-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
+}
+
+.search-results.hidden {
+  display: none;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.search-result:hover,
+.search-result.is-selected {
+  background: var(--surface-hover);
+}
+
+.search-result-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Error shake on invalid input */

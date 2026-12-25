@@ -41,6 +41,8 @@ internal sealed class AppRequestHandler(
     private const string LogoutRoute = "/api/logout";
     private const string FollowedRoute = "/api/follows";
     private const string FollowsConnectRoute = "/api/follows/connect";
+    private const string SearchRoute = "/api/search";
+    private const int MaxSearchLength = 100;
     private const string ChatIdentityRoute = "/api/chat/identity";
     private const string ChatEmotesRoute = "/api/chat/emotes";
     private const string ChatChannelsRoute = "/api/chat/channels";
@@ -82,6 +84,7 @@ internal sealed class AppRequestHandler(
     private async Task<CoreWebView2WebResourceResponse> RouteAsync(Uri uri, CoreWebView2WebResourceRequest request)
     {
         if (uri.AbsolutePath == LiveRoute) return await LiveAsync(uri);
+        if (uri.AbsolutePath == SearchRoute) return await SearchAsync(uri);
         if (uri.AbsolutePath == AuthRoute) return await AuthAsync();
         if (uri.AbsolutePath == LogoutRoute) return await LogoutAsync(request);
         if (uri.AbsolutePath == FollowedRoute) return await FollowedAsync();
@@ -117,6 +120,14 @@ internal sealed class AppRequestHandler(
 
 
         return Static(uri.AbsolutePath);
+    }
+
+    private async Task<CoreWebView2WebResourceResponse> SearchAsync(Uri uri)
+    {
+        var query = QueryValue(uri, "q");
+        if (query.Length is 0 or > MaxSearchLength) return Text(400, "Invalid search");
+
+        return Response(200, _json.Serialize(await twitch.SearchChannelsAsync(query)), JsonContentType);
     }
 
     private async Task<CoreWebView2WebResourceResponse> LiveAsync(Uri uri)
