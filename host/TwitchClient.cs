@@ -376,7 +376,13 @@ internal sealed class TwitchClient
     {
         var data = await GqlAsync(new { query = "query { currentUser { login } }" }, authToken);
 
-        return (data["currentUser"] as IDictionary)?["login"] as string;
+        // Answered, but for nobody — a missing field would be one of Twitch's hiccups
+        if (data.Contains("currentUser") && data["currentUser"] is null) _rejectedAuthToken = authToken;
+
+        var login = (data["currentUser"] as IDictionary)?["login"] as string;
+        if (login is not null && IsRejected(authToken)) _rejectedAuthToken = null; // accepted after all
+
+        return login;
     }
 
     /// <summary>Cheer groups → { prefix, template, tiers }; the template has TIER and SCALE left to fill in.</summary>
@@ -447,6 +453,7 @@ internal sealed class TwitchClient
     private async Task<IDictionary?> FetchPlaybackTokenAsync(string channel, string? authToken)
     {
         var body = new { query = PlaybackTokenQuery, variables = new { login = channel } };
+        if (authToken is not null && IsRejected(authToken)) authToken = null;
 
         IDictionary data;
         try
@@ -490,8 +497,6 @@ internal sealed class TwitchClient
             var path = firstError?["path"] is ICollection segments ? string.Join(".", segments.Cast<object>()) : null;
             throw new HttpRequestException($"Twitch GQL error: {firstError?["message"]}{(path is null ? "" : $" at {path}")}");
         }
-
-        if (authToken is not null && IsRejected(authToken)) _rejectedAuthToken = null; // accepted after all
 
         return (IDictionary)result["data"];
     }
