@@ -70,7 +70,7 @@ const IS_DEV = new URL(location.href).searchParams.has('dev');
 // ─── Application State ─────────────────────────────────────────────
 const state = {
   channels: [], // { name, volume?, muted?, cropX?, cropY? } — persisted in localStorage
-  liveSet: new Set(), // channel names with active players
+  liveSet: new Set(), // channels switched on — they play while they stream (see isPlaying)
   focus: null, // marked focus channel — volume keys, mute and chat act on it
   viewSize: 1, // one of VIEW_SIZES
   focusGroup: [], // channels in the focus area in slot order, at most viewSize — always contains `focus`
@@ -92,6 +92,9 @@ const players = new Map();
 
 // Tracks which channels are actually streaming
 const onlineSet = new Set();
+
+// Channels the last live check found offline: switched on, they wait without a player until they stream
+const offlineSet = new Set();
 
 // Channel name → { displayName, title, game, viewers, liveWith } of streaming own channels (from the live check)
 const liveStreams = new Map();
@@ -206,12 +209,39 @@ async function checkAllLive() {
     for (const [name, stream] of streams) {
       markOnline(name, stream);
     }
+    updateOfflineChannels(names, streams);
     renderSidebar();
     publishChatState(); // display names for the chat header
     channelPoints?.watchedChanged();
   } finally {
     liveCheckRunning = false;
   }
+}
+
+/**
+ * Tiles of offline channels give their place to the others and come back by themselves. The check
+ * lags behind at both ends of a broadcast, so a stream that still arrives is never cut off.
+ */
+function updateOfflineChannels(checkedNames, streams) {
+  const returning = checkedNames.filter(
+    (name) => state.liveSet.has(name) && !isPlaying(name) && streams.has(name),
+  );
+
+  for (const name of checkedNames) {
+    const isOffline = !streams.has(name) && !players.get(name)?.player.isReceiving();
+    if (isOffline) offlineSet.add(name);
+    else offlineSet.delete(name);
+  }
+  const hadFocus = state.focus !== null;
+  returning.forEach(takeFreeFocusSlot);
+  focusAnyLive(); // saved without a focus while everything was offline
+
+  const playing = getPlayingChannels();
+  const isInSync = playing.length === players.size && playing.every((name) => players.has(name));
+  if (isInSync && hadFocus) return;
+
+  syncPlayers();
+  saveState();
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -332,12 +362,16 @@ function touchLru(name) {
   state.lru.push(name);
 }
 
-/** Find the least-recently-used live channel that isn't in focus. */
+/** Find the least-recently-used live channel that isn't in focus — offline ones first. */
 function findEvictionTarget() {
-  const isEvictable = (name) => state.liveSet.has(name) && !state.focusGroup.includes(name);
+  // LRU from oldest → newest, then any live channel it does not know
+  const evictable = [...new Set([...state.lru, ...state.liveSet])].filter(
+    (name) => state.liveSet.has(name) && !state.focusGroup.includes(name),
+  );
 
-  // Walk LRU from oldest → newest; fallback: any live channel that isn't in focus
-  return state.lru.find(isEvictable) ?? [...state.liveSet].find(isEvictable) ?? null;
+  const isOffline = (name) => !onlineSet.has(name) && !players.get(name)?.player.isReceiving();
+
+  return evictable.find(isOffline) ?? evictable[0] ?? null;
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -355,6 +389,7 @@ function addLive(name) {
   }
 
   state.liveSet.add(name);
+  offlineSet.delete(name); // it may have started since the last check
   touchLru(name);
 }
 
@@ -366,9 +401,21 @@ function removeLive(name) {
   // DOM cleanup is handled by syncPlayers in the correct order
 }
 
-/** Auto-focus another live channel when the last focus stream was switched off or removed. */
+/** A channel that starts goes into focus while there is a free slot (e.g. the first one). */
+function takeFreeFocusSlot(name) {
+  if (state.focusGroup.length >= state.viewSize) return;
+
+  joinFocusGroup(name);
+  state.focus ??= name;
+  saveState();
+}
+
+/**
+ * Auto-focus another live channel when the last focus stream was switched off or removed.
+ * With only offline ones left the slot stays free for the first that streams (see takeFreeFocusSlot).
+ */
 function focusAnyLive() {
-  const next = getOrderedLiveChannels()[0];
+  const next = getPlayingChannels()[0];
   if (state.focus || !next) return;
 
   joinFocusGroup(next);
@@ -381,11 +428,7 @@ function toggleLive(name) {
     focusAnyLive();
   } else {
     addLive(name);
-    // A free focus slot (e.g. the first channel) — the activated channel takes it
-    if (state.focusGroup.length < state.viewSize) {
-      joinFocusGroup(name);
-      state.focus ??= name;
-    }
+    takeFreeFocusSlot(name);
   }
   syncPlayers();
   renderSidebar();
@@ -477,7 +520,7 @@ function moveTile(source, target) {
 function setViewSize(size) {
   if (size === state.viewSize) return;
 
-  const byRecency = [...state.lru].reverse().filter((name) => state.liveSet.has(name));
+  const byRecency = [...state.lru].reverse().filter(isPlaying);
   const membersByRecency = byRecency.filter((name) => state.focusGroup.includes(name));
   const wanted = [...new Set([state.focus, ...membersByRecency, ...byRecency])]
     .filter(Boolean)
@@ -506,7 +549,7 @@ function syncViewSwitch() {
  * With several focus streams, the mark moves between them instead.
  */
 function cycleFocus(direction) {
-  const ordered = state.viewSize > 1 ? state.focusGroup : getOrderedLiveChannels();
+  const ordered = state.viewSize > 1 ? state.focusGroup : getPlayingChannels();
   if (ordered.length === 0) return;
 
   const idx = ordered.indexOf(state.focus);
@@ -879,6 +922,7 @@ function removeChannel(name) {
 
   // Clean up if this channel is live or focused
   if (state.liveSet.has(name)) removeLive(name);
+  offlineSet.delete(name);
   if (state.lastFocus === name) state.lastFocus = null;
   state.lru = state.lru.filter((n) => n !== name);
 
@@ -1171,7 +1215,7 @@ function setLayoutMode(mode) {
 
   state.layoutMode = mode;
   syncLayoutSwitch();
-  updateGridLayout();
+  syncPlayers(); // offline tiles only have a place in the fixed layout
   saveState();
 }
 
@@ -1240,7 +1284,7 @@ function trackIdle() {
  */
 function updateGridLayout() {
   const focusNames = state.focusGroup.filter((name) => players.has(name));
-  const tileNames = getOrderedLiveChannels().filter((name) => !state.focusGroup.includes(name));
+  const tileNames = getPlayingChannels().filter((name) => !state.focusGroup.includes(name));
 
   // Reset inline grid placement on all players
   for (const [, entry] of players) {
@@ -1655,7 +1699,7 @@ function syncPlayers() {
   // 1. Detach stale players from map, hide containers (no grid reflow yet)
   const staleContainers = [];
   for (const name of [...players.keys()]) {
-    if (!state.liveSet.has(name)) {
+    if (!isPlaying(name)) {
       const entry = players.get(name);
       entry.player.destroy();
       entry.container.style.display = 'none';
@@ -1665,8 +1709,7 @@ function syncPlayers() {
   }
 
   // 2. Create missing live players
-  const ordered = getOrderedLiveChannels();
-  for (const name of ordered) {
+  for (const name of getPlayingChannels()) {
     if (!players.has(name)) {
       createPlayerSlot(name);
     }
@@ -1785,6 +1828,7 @@ function createPlayerSlot(name) {
     onOnline() {
       badge.classList.add('hidden');
       onlineSet.add(name);
+      offlineSet.delete(name); // back before the next live check
       renderSidebar();
       channelPoints?.watchedChanged();
     },
@@ -2008,7 +2052,7 @@ function createSidebarItem(name) {
   // Live toggle
   const toggle = document.createElement('label');
   toggle.className = 'live-toggle';
-  toggle.title = 'Toggle player';
+  toggle.title = 'Play this channel — offline, it starts by itself once it streams';
 
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
@@ -2304,9 +2348,24 @@ function handleHotkey(e) {
 // Helpers
 // ═══════════════════════════════════════════════════════════════════
 
-/** Returns live channel names ordered by their position in the channel list. */
+/** Channels switched on, ordered by their position in the channel list. */
 function getOrderedLiveChannels() {
   return state.channels.map((c) => c.name).filter((n) => state.liveSet.has(n));
+}
+
+/**
+ * Whether a channel has a player: switched on, and not offline — except in focus, where the user
+ * put it, and in the fixed layout, whose slots must not move in an OBS scene.
+ */
+function isPlaying(name) {
+  if (!state.liveSet.has(name)) return false;
+
+  return !offlineSet.has(name) || state.focusGroup.includes(name) || state.layoutMode === 'fixed';
+}
+
+/** Channels with a player, in list order. */
+function getPlayingChannels() {
+  return getOrderedLiveChannels().filter(isPlaying);
 }
 
 function clampPercent(value) {

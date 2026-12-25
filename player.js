@@ -110,7 +110,6 @@ export function createPlayer(
   }
 
   function start() {
-    levels = null;
     markMediaArrived();
     hls = new Hls({
       backBufferLength: BACK_BUFFER_SECONDS,
@@ -152,6 +151,7 @@ export function createPlayer(
   function stop() {
     hls?.destroy();
     hls = null;
+    levels = null;
   }
 
   /** Exactly one pending restart at a time — an error and `ended` may both ask for one. */
@@ -215,6 +215,11 @@ export function createPlayer(
     setVolume(newVolume) {
       volume = newVolume;
       audio.apply(isFocused, volume);
+    },
+
+    /** Whether the stream really arrives, whatever Twitch's live status says. */
+    isReceiving() {
+      return levels !== null && Date.now() - lastMediaAt < STALL_RESTART_MS;
     },
 
     /** Rendition actually on screen, e.g. "1080p60"; null before the first frame. */

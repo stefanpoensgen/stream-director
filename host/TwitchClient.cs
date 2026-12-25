@@ -116,8 +116,11 @@ internal sealed class TwitchClient
             var logins = string.Join(", ", names.Skip(start).Take(UserBatchSize).Select(name => $"\"{name}\""));
             var data = await GqlAsync(new { query = $"query {{ users(logins: [{logins}]) {{ {LiveStreamFields} }} }}" });
 
+            // One of Twitch's hiccups — an empty answer would make every channel look offline
+            if (data["users"] is not ICollection { Count: > 0 } users) throw new HttpRequestException("Twitch live check came back empty");
+
             // Unknown or banned logins come back as null
-            foreach (var user in (data["users"] as ICollection ?? Array.Empty<object>()).OfType<IDictionary>())
+            foreach (var user in users.OfType<IDictionary>())
             {
                 if (user["stream"] is IDictionary stream) liveUsers.Add((user, stream));
             }
