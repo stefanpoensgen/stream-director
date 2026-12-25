@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
     private const int ContentWidth = 1920;
     private const int ContentHeight = 1080;
     private const string ToggleFullscreenMessage = "toggle-fullscreen";
+    private const string LeaveFullscreenMessage = "leave-fullscreen";
     private const string ResetWindowSizeMessage = "reset-window-size";
     private const string AudioMessagePrefix = "audio:";
     private const string NotifyLiveMessagePrefix = "notify-live:";
@@ -363,6 +364,7 @@ internal sealed class MainForm : Form
         }
 
         if (message == ToggleFullscreenMessage) ToggleFullscreen();
+        if (message == LeaveFullscreenMessage && _isFullscreen) ToggleFullscreen();
         if (message == ResetWindowSizeMessage) ResetWindowSize();
     }
 

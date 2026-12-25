@@ -29,6 +29,8 @@ const LOGIN_CHECK_INTERVAL_MS = 60_000; // a login can expire while the app runs
 const QUALITY_BADGE_INTERVAL_MS = 2000;
 const RESOLUTION_REFRESH_MS = 1000;
 const RESET_WINDOW_MESSAGE = 'reset-window-size';
+const TOGGLE_FULLSCREEN_MESSAGE = 'toggle-fullscreen';
+const LEAVE_FULLSCREEN_MESSAGE = 'leave-fullscreen';
 // To the host: channels that went live, as JSON — from the host: the clicked channel to open
 const NOTIFY_LIVE_MESSAGE_PREFIX = 'notify-live:';
 const OPEN_CHANNEL_MESSAGE_PREFIX = 'open-channel:';
@@ -1863,6 +1865,28 @@ function createPlayerSlot(name) {
   syncVolumeControls(name);
 }
 
+/** A double click on a stream in focus toggles fullscreen, as in every video player (the fill layout centers the cut-out). */
+function enableFullscreenToggle() {
+  // Swapping quickly also makes double clicks — both clicks must hit the same stream, already in focus
+  let firstClicked = null;
+  const focusSlotAt = (event) => event.target.closest('.player-slot.is-focus');
+
+  dom.content.addEventListener(
+    'click',
+    (event) => {
+      if (event.detail === 1) firstClicked = focusSlotAt(event);
+    },
+    { capture: true }, // before the click itself changes the focus
+  );
+  dom.content.addEventListener('dblclick', (event) => {
+    const slot = focusSlotAt(event);
+    if (!slot || slot !== firstClicked) return;
+    if (isCropped(slot) || event.target.closest('.volume-control')) return;
+
+    window.chrome?.webview?.postMessage(TOGGLE_FULLSCREEN_MESSAGE);
+  });
+}
+
 /** Dropping one slot onto another moves its stream there (see moveStream). */
 function enableDragAndDrop(container, name) {
   container.draggable = true;
@@ -2273,12 +2297,16 @@ function bindEvents() {
   });
   window.addEventListener('drop', (event) => event.preventDefault());
 
+  enableFullscreenToggle();
+
   // Global hotkeys
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !dom.importOverlay.classList.contains('hidden')) {
       hideImportModal();
       return;
     }
+    if (e.key === 'Escape') window.chrome?.webview?.postMessage(LEAVE_FULLSCREEN_MESSAGE);
+
     handleHotkey(e);
   });
 }

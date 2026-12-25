@@ -68,6 +68,12 @@ ul {
   opacity: 0;
 }
 
+/* The mouse pointer too, as in every video player */
+.app.is-idle .content,
+.app.is-idle .content * {
+  cursor: none !important; /* streams, buttons and sliders bring their own */
+}
+
 .branding-logo {
   font-size: 15px;
   font-weight: 700;
@@ -857,7 +863,7 @@ ul {
 }
 
 /* The mark outline only while the mouse is over the streams or right after the mark moved */
-.content:hover .player-slot.is-marked,
+.app:not(.is-idle) .content:hover .player-slot.is-marked,
 .player-slot.is-marked.is-mark-flash {
   outline: 2px solid var(--marker);
   outline-offset: -2px; /* inside, so neighbours don't cover it; drawn above the video */
@@ -935,7 +941,7 @@ ul {
   border-radius: 0 0 0 4px;
 }
 
-.player-slot.is-focus:hover .player-label {
+.app:not(.is-idle) .player-slot.is-focus:hover .player-label {
   opacity: 1;
 }
 
@@ -957,7 +963,7 @@ ul {
   transition: opacity var(--transition);
 }
 
-.player-slot.is-focus:hover .volume-control {
+.app:not(.is-idle) .player-slot.is-focus:hover .volume-control {
   opacity: 1;
   pointer-events: auto;
 }
