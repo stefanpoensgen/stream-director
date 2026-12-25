@@ -31,14 +31,16 @@ internal sealed class ChatWindow : Form
     private readonly CoreWebView2Environment _environment;
     private readonly AppRequestHandler _requestHandler;
     private readonly bool _isDev;
+    private readonly Action _onBrowserLost;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackgroundColor };
     private double _zoomFactor = 1;
 
-    public ChatWindow(CoreWebView2Environment environment, AppRequestHandler requestHandler, bool isDev, Icon icon, Rectangle mainBounds)
+    public ChatWindow(CoreWebView2Environment environment, AppRequestHandler requestHandler, bool isDev, Icon icon, Rectangle mainBounds, Action onBrowserLost)
     {
         _environment = environment;
         _requestHandler = requestHandler;
         _isDev = isDev;
+        _onBrowserLost = onBrowserLost;
 
         Text = "Chat";
         Icon = icon;
@@ -88,6 +90,7 @@ internal sealed class ChatWindow : Form
         core.Settings.IsZoomControlEnabled = true;
         _webView.ZoomFactor = _zoomFactor;
 
+        _ = new CrashRecovery(core, _onBrowserLost, onCrashLoop: () => BeginInvoke(new Action(Close)));
         core.AddWebResourceRequestedFilter($"{AppRequestHandler.Origin}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += _requestHandler.OnWebResourceRequested;
         core.NavigationStarting += (_, args) =>

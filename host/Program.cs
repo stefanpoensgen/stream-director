@@ -22,6 +22,10 @@ internal static class Program
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new MainForm(isDev: args.Contains("--dev")));
+
+        using var singleInstance = SingleInstance.TryAcquire();
+        if (singleInstance is null) return;
+
+        Application.Run(new MainForm(isDev: args.Contains("--dev"), singleInstance));
     }
 }

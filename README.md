@@ -95,7 +95,7 @@ At most 14 streams play at the same time. Switching on one more stops the one yo
 
 ## Twitch login and ads
 
-**Twitch login** opens the Twitch login; the window closes by itself once you are logged in and all streams restart with your account. With a **Twitch Turbo** subscription they play without ads. Without a login everything works too, with the usual Twitch ads. **Twitch logout** removes the login again.
+**Twitch login** opens the Twitch login; the window closes by itself once you are logged in and all streams restart with your account. With a **Twitch Turbo** subscription they play without ads. Without a login everything works too, with the usual Twitch ads. **Twitch logout** removes the login again, and with it the connections for followed channels and channel points. When Twitch no longer accepts a login, the button says **Login expired** and the streams go on without it.
 
 ## Troubleshooting
 
@@ -119,6 +119,8 @@ npm install && npm run check   # formatting check (prettier)
 dotnet build host              # → host/bin/Debug/net48/StreamDirector.exe
 host/bin/Debug/net48/StreamDirector.exe --dev   # with DevTools
 ```
+
+Set `STREAMDIRECTOR_DATA_FOLDER` to run an instance with its own data (channels, logins, WebView2 profile) next to your real one — without it, a second start only brings the running window to the front.
 
 The frontend files are embedded into the exe, so changes need a `dotnet build` and an app restart. In WSL, build into a Windows folder (`dotnet build host -o /mnt/c/…`) and start it from there — Windows may run a stale cached copy of an exe started from `\\wsl.localhost\…`.
 

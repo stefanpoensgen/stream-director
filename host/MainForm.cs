@@ -31,7 +31,13 @@ internal sealed class MainForm : Form
 
     private static readonly Color BackgroundColor = ColorTranslator.FromHtml("#0a0a0f");
 
+    // The app restarts itself after the browser process died, but not over and over
+    private static readonly TimeSpan MinRunTimeForRestart = TimeSpan.FromMinutes(1);
+
     private readonly bool _isDev;
+    private readonly SingleInstance _singleInstance;
+    private readonly DateTime _startedAt = DateTime.UtcNow;
+    private bool _isRestarting;
     private CoreWebView2Environment? _environment;
     private AuthWindow? _authWindow;
     private ChatWindow? _chatWindow;
@@ -46,9 +52,10 @@ internal sealed class MainForm : Form
     private TwitchSession? _session;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackgroundColor };
 
-    public MainForm(bool isDev)
+    public MainForm(bool isDev, SingleInstance singleInstance)
     {
         _isDev = isDev;
+        _singleInstance = singleInstance;
         _follows = new FollowsConnection(_twitch);
         _pointsMiner = new ChannelPointsMiner(_twitch);
         _liveNotifications = new LiveNotifications(OpenChannel, ShowWindow);
@@ -63,6 +70,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _singleInstance.Dispose(); // first: starting the app again right after closing it must work
         _chatWindow?.Close(); // closed explicitly, it remembers its position
         _audioRenderer.Dispose();
         _liveNotifications.Dispose();
@@ -74,6 +82,24 @@ internal sealed class MainForm : Form
     {
         base.OnHandleCreated(e);
         NativeMethods.UseDarkTitleBar(Handle);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        _singleInstance.OnActivationRequested(ShowWindowFromAnyThread);
+    }
+
+    private void ShowWindowFromAnyThread()
+    {
+        try
+        {
+            BeginInvoke(new Action(ShowWindow));
+        }
+        catch (InvalidOperationException)
+        {
+            // The window is just closing — nothing left to show
+        }
     }
 
     protected override async void OnLoad(EventArgs e)
@@ -118,6 +144,7 @@ internal sealed class MainForm : Form
             if (!_isDev && !args.ContextMenuTarget.IsEditable) args.Handled = true;
         };
 
+        _ = new CrashRecovery(core, RestartApp, () => CloseAfterCrash("The player crashed repeatedly."));
         _session = new TwitchSession(core.CookieManager, _twitch);
         _requestHandler = new AppRequestHandler(environment, _twitch, _session, _follows, _pointsMiner);
         core.AddWebResourceRequestedFilter($"{AppRequestHandler.Origin}/*", CoreWebView2WebResourceContext.All);
@@ -209,12 +236,12 @@ internal sealed class MainForm : Form
     {
         if (_chatWindow is not null)
         {
-            if (_chatWindow.WindowState == FormWindowState.Minimized) _chatWindow.WindowState = FormWindowState.Normal;
+            if (_chatWindow.WindowState == FormWindowState.Minimized) NativeMethods.RestoreWindow(_chatWindow.Handle);
             _chatWindow.Activate();
             return;
         }
 
-        var window = new ChatWindow(_environment!, _requestHandler!, _isDev, Icon, Bounds);
+        var window = new ChatWindow(_environment!, _requestHandler!, _isDev, Icon, Bounds, onBrowserLost: RestartApp);
         _chatWindow = window;
         window.FormClosed += (_, _) =>
         {
@@ -307,6 +334,37 @@ internal sealed class MainForm : Form
         if (message == ResetWindowSizeMessage) ResetWindowSize();
     }
 
+    /// <summary>
+    /// The browser process died, and every view of the app with it. Later than the event that reported it:
+    /// WebView2 must not be torn down from inside its own callback. Both windows report it — once is enough.
+    /// </summary>
+    private void RestartApp()
+    {
+        if (_isRestarting) return;
+
+        _isRestarting = true;
+        if (DateTime.UtcNow - _startedAt < MinRunTimeForRestart)
+        {
+            CloseAfterCrash("WebView2 crashed right after the start.");
+            return;
+        }
+
+        BeginInvoke(new Action(() =>
+        {
+            _singleInstance.Dispose(); // the new process must not take this one for a running app
+            Application.Restart();
+        }));
+    }
+
+    private void CloseAfterCrash(string reason)
+    {
+        BeginInvoke(new Action(() =>
+        {
+            MessageBox.Show(this, $"{reason}\nPlease start StreamDirector again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Close();
+        }));
+    }
+
     /// <summary>A clicked live notification: the window comes to the front, the page opens the channel.</summary>
     private void OpenChannel(string login)
     {
@@ -316,7 +374,7 @@ internal sealed class MainForm : Form
 
     private void ShowWindow()
     {
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized) NativeMethods.RestoreWindow(Handle);
         Activate();
     }
 

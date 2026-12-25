@@ -6,14 +6,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace StreamDirector;
 
 internal static class EmbeddedFiles
 {
     private const string LoaderFileName = "WebView2Loader.dll";
-    private const int LoaderHashLength = 12;
 
     private static readonly Assembly App = Assembly.GetExecutingAssembly();
     private static readonly Dictionary<string, Assembly> LoadedAssemblies = new();
@@ -69,7 +67,7 @@ internal static class EmbeddedFiles
         var loader = Read($"native/{architecture}/{LoaderFileName}")
             ?? throw new InvalidOperationException($"{LoaderFileName} for {architecture} is not embedded");
 
-        var folder = AppPaths.InDataFolder("WebView2Loader", $"{architecture}-{ShortHash(loader)}");
+        var folder = AppPaths.InDataFolder("WebView2Loader", $"{architecture}-{ShortHash.Of(loader)}");
         var target = Path.Combine(folder, LoaderFileName);
         if (File.Exists(target)) return folder;
 
@@ -88,13 +86,5 @@ internal static class EmbeddedFiles
         }
 
         return folder;
-    }
-
-    private static string ShortHash(byte[] content)
-    {
-        using var sha256 = SHA256.Create();
-        var hex = BitConverter.ToString(sha256.ComputeHash(content)).Replace("-", string.Empty);
-
-        return hex.Substring(0, LoaderHashLength).ToLowerInvariant();
     }
 }

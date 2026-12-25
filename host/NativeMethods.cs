@@ -38,6 +38,16 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     private static extern bool FlashWindowEx(ref FlashInfo info);
 
+    private const int RestoreCommand = 9;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    private const int AnyProcess = -1;
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
@@ -64,6 +74,12 @@ internal static class NativeMethods
         };
         FlashWindowEx(ref info);
     }
+
+    /// <summary>Brings a minimized window back as it was — maximized or fullscreen, which FormWindowState.Normal would undo.</summary>
+    public static void RestoreWindow(IntPtr window) => ShowWindow(window, RestoreCommand);
+
+    /// <summary>Lets another process bring its window to the front. Best effort: Windows flashes its taskbar button otherwise.</summary>
+    public static void AllowAnyProcessToTakeForeground() => AllowSetForegroundWindow(AnyProcess);
 
     /// <summary>Dark title bar matching the app. Best effort: older Windows keeps the light one.</summary>
     public static void UseDarkTitleBar(IntPtr window)
