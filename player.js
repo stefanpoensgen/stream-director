@@ -24,9 +24,13 @@ const ERROR_RETRY_MS = 5_000;
 // is therefore new media arriving, not the playback position. Restarting asks usher again: 404 when
 // offline, the new broadcast when the streamer is back.
 const STALL_RESTART_MS = 15_000;
-const STALL_CHECK_INTERVAL_MS = 5_000;
+const HEALTH_CHECK_INTERVAL_MS = 5_000;
+// After a segment or playlist error, hls.js leaves the set quality and picks one by bandwidth. That helps
+// while the connection is bad, but it never returns by itself — so we do after this long without an error.
+const QUALITY_RESTORE_MS = 30_000;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
+const NO_LEVEL_CAP = -1; // hls.js: every rendition allowed
 
 function findSourceLevel(levels) {
   return levels.reduce((bestIndex, level, index) => {
@@ -96,8 +100,14 @@ export function createPlayer(
   let retryTimer = null;
   let isDestroyed = false;
   let lastMediaAt = Date.now();
+  let lastErrorAt = 0;
 
   const desiredLevel = () => (isFocused ? levels.source : levels.tile);
+
+  /** A tile never exceeds its rendition, even while hls.js picks the quality after an error. */
+  function limitAutoQuality() {
+    hls.autoLevelCapping = isFocused ? NO_LEVEL_CAP : levels.tile;
+  }
 
   function start() {
     levels = null;
@@ -111,6 +121,7 @@ export function createPlayer(
 
     hls.on(Hls.Events.MANIFEST_PARSED, () => {
       levels = { source: findSourceLevel(hls.levels), tile: findTileLevel(hls.levels) };
+      limitAutoQuality();
       hls.currentLevel = desiredLevel();
       onOnline();
     });
@@ -118,6 +129,7 @@ export function createPlayer(
     hls.on(Hls.Events.FRAG_BUFFERED, markMediaArrived);
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
+      lastErrorAt = Date.now();
       if (!data.fatal) return;
 
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -169,9 +181,21 @@ export function createPlayer(
     restartAfter(0);
   }
 
+  function restoreQuality() {
+    if (!hls?.autoLevelEnabled || !levels) return;
+    if (Date.now() - lastErrorAt < QUALITY_RESTORE_MS) return;
+
+    hls.nextLevel = desiredLevel();
+  }
+
+  function checkHealth() {
+    restartIfStalled();
+    restoreQuality();
+  }
+
   video.addEventListener('ended', onEnded);
   document.addEventListener('visibilitychange', markMediaArrived);
-  const stallTimer = setInterval(restartIfStalled, STALL_CHECK_INTERVAL_MS);
+  const healthTimer = setInterval(checkHealth, HEALTH_CHECK_INTERVAL_MS);
 
   start();
 
@@ -181,7 +205,10 @@ export function createPlayer(
 
       isFocused = focused;
       audio.apply(isFocused, volume);
-      if (hls && levels) hls.nextLevel = desiredLevel();
+      if (!hls || !levels) return;
+
+      limitAutoQuality();
+      hls.nextLevel = desiredLevel();
     },
 
     /** Volume 0–1; only audible while focused (tiles stay muted). */
@@ -216,7 +243,7 @@ export function createPlayer(
     destroy() {
       isDestroyed = true;
       clearTimeout(retryTimer);
-      clearInterval(stallTimer);
+      clearInterval(healthTimer);
       video.removeEventListener('ended', onEnded);
       document.removeEventListener('visibilitychange', markMediaArrived);
       stop();
