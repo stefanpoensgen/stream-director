@@ -5,10 +5,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -26,7 +23,7 @@ internal sealed class ChatWindow : Form
 
     private static readonly Color BackgroundColor = Color.Black;
 
-    private static readonly string BoundsPath = AppPaths.InDataFolder("chat-window.json");
+    private static readonly string PlacementPath = AppPaths.InDataFolder("chat-window.json");
 
     private readonly CoreWebView2Environment _environment;
     private readonly AppRequestHandler _requestHandler;
@@ -73,7 +70,7 @@ internal sealed class ChatWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        SaveBounds();
+        SavePlacement();
         base.OnFormClosing(e);
     }
 
@@ -89,6 +86,8 @@ internal sealed class ChatWindow : Form
         // Ctrl + mouse wheel scales the chat text — remembered with the window
         core.Settings.IsZoomControlEnabled = true;
         _webView.ZoomFactor = _zoomFactor;
+        // Kept up to date here: after a browser crash the control can no longer be asked
+        _webView.ZoomFactorChanged += (_, _) => _zoomFactor = _webView.ZoomFactor;
 
         _ = new CrashRecovery(core, _onBrowserLost, onCrashLoop: () => BeginInvoke(new Action(Close)));
         core.AddWebResourceRequestedFilter($"{AppRequestHandler.Origin}/*", CoreWebView2WebResourceContext.All);
@@ -143,10 +142,10 @@ internal sealed class ChatWindow : Form
     /// <summary>Where the window was last time, or right of the main window when that is unknown or off-screen.</summary>
     private void PlaceWindow(Rectangle mainBounds)
     {
-        var saved = LoadBounds();
+        var saved = WindowPlacement.Load(PlacementPath);
         if (saved?.Zoom > 0) _zoomFactor = saved.Zoom;
 
-        if (saved is not null && IsOnScreen(saved.Bounds))
+        if (saved is { IsOnScreen: true })
         {
             Bounds = saved.Bounds;
             return;
@@ -159,48 +158,12 @@ internal sealed class ChatWindow : Form
         Bounds = new Rectangle(new Point(left, top), size);
     }
 
-    private static bool IsOnScreen(Rectangle bounds) =>
-        Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(bounds));
-
-    private static SavedBounds? LoadBounds()
+    private void SavePlacement()
     {
-        try
+        new WindowPlacement
         {
-            return File.Exists(BoundsPath) ? new JavaScriptSerializer().Deserialize<SavedBounds>(File.ReadAllText(BoundsPath)) : null;
-        }
-        catch (Exception error)
-        {
-            Trace.WriteLine($"Chat window position could not be read: {error.Message}");
-            return null;
-        }
-    }
-
-    private void SaveBounds()
-    {
-        try
-        {
-            var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            var zoom = _webView.CoreWebView2 is null ? _zoomFactor : _webView.ZoomFactor;
-            var saved = new SavedBounds { Left = bounds.Left, Top = bounds.Top, Width = bounds.Width, Height = bounds.Height, Zoom = zoom };
-
-            Directory.CreateDirectory(Path.GetDirectoryName(BoundsPath)!);
-            File.WriteAllText(BoundsPath, new JavaScriptSerializer().Serialize(saved));
-        }
-        catch (Exception error)
-        {
-            Trace.WriteLine($"Chat window position could not be saved: {error.Message}");
-        }
-    }
-
-    private sealed class SavedBounds
-    {
-        public int Left { get; set; }
-        public int Top { get; set; }
-        public int Width { get; set; }
-        public int Height { get; set; }
-        public double Zoom { get; set; } = 1;
-
-        [ScriptIgnore]
-        public Rectangle Bounds => new(Left, Top, Width, Height);
+            Bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds,
+            Zoom = _zoomFactor,
+        }.Save(PlacementPath);
     }
 }

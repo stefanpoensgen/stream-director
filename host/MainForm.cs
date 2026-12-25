@@ -1,4 +1,5 @@
-// 1920×1080 window hosting the renderer in WebView2 (the Edge engine built into Windows).
+// The main window, hosting the renderer in WebView2 (the Edge engine built into Windows). Remembers where it
+// was, how big, and whether maximized or fullscreen; the first time its content area is 1920×1080.
 // A normal window with title bar: OBS window capture records only the client area by default.
 
 using System;
@@ -29,6 +30,8 @@ internal sealed class MainForm : Form
     // Autoplay with sound for the focused stream without a click first
     private const string BrowserArguments = "--autoplay-policy=no-user-gesture-required";
 
+    private static readonly string PlacementPath = AppPaths.InDataFolder("window.json");
+
     private static readonly Color BackgroundColor = ColorTranslator.FromHtml("#0a0a0f");
 
     // The app restarts itself after the browser process died, but not over and over
@@ -49,6 +52,9 @@ internal sealed class MainForm : Form
     private readonly LiveNotifications _liveNotifications;
     private bool _isFullscreen;
     private FormWindowState _windowStateBeforeFullscreen;
+    private Rectangle _normalBounds; // neither maximized nor fullscreen; RestoreBounds is wrong after a fullscreen round trip
+    private FormWindowState _lastVisibleState; // what a minimized window comes back to
+    private bool _startsFullscreen;
     private TwitchSession? _session;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = BackgroundColor };
 
@@ -66,6 +72,31 @@ internal sealed class MainForm : Form
         BackColor = BackgroundColor;
         ClientSize = new Size(LogicalToDeviceUnits(ContentWidth), LogicalToDeviceUnits(ContentHeight));
         Controls.Add(_webView);
+        RestorePlacement();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (WindowState != FormWindowState.Minimized) _lastVisibleState = WindowState;
+        TrackNormalBounds();
+    }
+
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        TrackNormalBounds();
+    }
+
+    private void TrackNormalBounds()
+    {
+        if (!_isFullscreen && WindowState == FormWindowState.Normal) _normalBounds = Bounds;
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        SavePlacement();
+        base.OnFormClosing(e);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -87,6 +118,7 @@ internal sealed class MainForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        if (_startsFullscreen) ToggleFullscreen();
         _singleInstance.OnActivationRequested(ShowWindowFromAnyThread);
     }
 
@@ -388,6 +420,8 @@ internal sealed class MainForm : Form
         {
             FormBorderStyle = FormBorderStyle.Sizable;
             WindowState = _windowStateBeforeFullscreen;
+            _isFullscreen = false;
+            TrackNormalBounds();
         }
         else
         {
@@ -395,11 +429,53 @@ internal sealed class MainForm : Form
 
             // Maximize only after removing the frame — a window maximized with frame keeps the taskbar visible
             WindowState = FormWindowState.Normal;
+            _isFullscreen = true; // from here on the bounds are no longer the normal ones
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
         }
+    }
 
-        _isFullscreen = !_isFullscreen;
+    private void RestorePlacement()
+    {
+        if (WindowPlacement.Load(PlacementPath) is not { IsOnScreen: true } saved) return;
+
+        StartPosition = FormStartPosition.Manual;
+        Bounds = saved.Bounds;
+        if (saved.IsMaximized) WindowState = FormWindowState.Maximized;
+        _startsFullscreen = saved.IsFullscreen;
+    }
+
+    private void SavePlacement()
+    {
+        var state = _isFullscreen ? _windowStateBeforeFullscreen : _lastVisibleState;
+
+        new WindowPlacement
+        {
+            Bounds = NormalBoundsOnCurrentScreen(),
+            IsMaximized = state == FormWindowState.Maximized,
+            IsFullscreen = _isFullscreen,
+        }.Save(PlacementPath);
+    }
+
+    /// <summary>Win+Shift+arrow moves a maximized or fullscreen window without its normal bounds — they follow here.</summary>
+    private Rectangle NormalBoundsOnCurrentScreen()
+    {
+        var current = Screen.FromControl(this);
+        var previous = Screen.FromRectangle(_normalBounds);
+        if (WindowState == FormWindowState.Normal || current.DeviceName == previous.DeviceName) return _normalBounds;
+
+        // Same place on the other screen, as far as it is big enough for that
+        var area = current.WorkingArea;
+        var width = Math.Min(_normalBounds.Width, area.Width);
+        var height = Math.Min(_normalBounds.Height, area.Height);
+        var left = area.Left + _normalBounds.Left - previous.WorkingArea.Left;
+        var top = area.Top + _normalBounds.Top - previous.WorkingArea.Top;
+
+        return new Rectangle(
+            Math.Max(area.Left, Math.Min(left, area.Right - width)),
+            Math.Max(area.Top, Math.Min(top, area.Bottom - height)),
+            width,
+            height);
     }
 
     /// <summary>Back to a 1920×1080 content area (what OBS scenes are made for), centered on the current screen.</summary>
