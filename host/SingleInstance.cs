@@ -47,7 +47,10 @@ internal sealed class SingleInstance : IDisposable
         _activationRequested.Dispose();
     }
 
-    /// <summary>One event per data folder. Hashed: names of kernel objects are limited in length and characters.</summary>
+    /// <summary>
+    /// One event per data folder. Hashed: names of kernel objects are limited in length and characters.
+    /// "Local" is enough: Windows 10 and 11 give a user one desktop session, also over Remote Desktop.
+    /// </summary>
     private static string EventName()
     {
         var folder = AppPaths.DataFolder.TrimEnd(Path.DirectorySeparatorChar).ToLowerInvariant();

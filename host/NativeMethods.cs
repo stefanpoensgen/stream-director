@@ -78,7 +78,10 @@ internal static class NativeMethods
     /// <summary>Brings a minimized window back as it was — maximized or fullscreen, which FormWindowState.Normal would undo.</summary>
     public static void RestoreWindow(IntPtr window) => ShowWindow(window, RestoreCommand);
 
-    /// <summary>Lets another process bring its window to the front. Best effort: Windows flashes its taskbar button otherwise.</summary>
+    /// <summary>
+    /// Lets another process bring its window to the front, until the user's next input. Best effort:
+    /// Windows flashes its taskbar button otherwise.
+    /// </summary>
     public static void AllowAnyProcessToTakeForeground() => AllowSetForegroundWindow(AnyProcess);
 
     /// <summary>Dark title bar matching the app. Best effort: older Windows keeps the light one.</summary>
