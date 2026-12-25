@@ -1,8 +1,8 @@
 # StreamDirector
 
-Watch many Twitch streams at once and direct which one is in focus — built to be captured in OBS.
+A lightweight Twitch player for Windows that shows many streams at once — and swaps between them in an instant.
 
-StreamDirector shows up to 14 Twitch channels in one 1920×1080 window: one large **focus** stream with sound, the others as small muted **tiles** around it. Switch the focus with a click or the arrow keys and the window becomes your live "director's cut" — ideal for covering events, co-streams or tournaments where many streamers play at the same time.
+StreamDirector plays up to 14 Twitch channels in one window: one to four large **focus** streams with sound, the others as small muted **tiles** around them. A click or an arrow key swaps the focus without a gap. It needs far less than the same streams in browser tabs, brings its own chat, and fits any window, from a corner of your screen to an ultrawide or portrait monitor. It also makes a good [source for OBS](#using-it-with-obs) when you cover events or tournaments.
 
 ![StreamDirector demo: 14 WoW streams, switching the focus by click and arrow key, setting the volume](demo.avif)
 
@@ -11,14 +11,15 @@ StreamDirector shows up to 14 Twitch channels in one 1920×1080 window: one larg
 
 ## Features
 
-- **Multiview** — up to 14 streams, in a fixed L-shaped layout (e.g. for a 1920×1080 OBS scene), in a layout that fits your window (also portrait) or one that fills it edge to edge
+- **Multiview** — up to 14 streams, in a layout that fits your window (also portrait and ultrawide), one that fills it edge to edge, or a fixed one for OBS
 - **Seamless focus switch** — the new focus becomes sharp within ~2 seconds, without picture or sound gaps
 - **Efficient** — tiles play in 360p, only the focus in source quality; no heavy Twitch embeds
 - **Per-channel volume** — streamers differ in loudness; each channel remembers its own volume
 - **Twitch Turbo support** — log in once and all streams play without ads
 - **Followed channels** — everything you follow on Twitch right in the list, live ones on top
-- **Live status** — see at a glance which of your channels are streaming
-- **Chat with 7TV, BetterTTV and FrankerFaceZ** — its own lightweight chat window that follows the marked stream instantly: third-party emotes (also 7TV personal emotes), 7TV name paints and badges, cheermotes, shared chats, recent history, an emote picker, replies and Tab completion
+- **Starts by itself** — a channel you switched on gets its tile when it goes live and gives the place back when it ends (in the fixed layout every slot stays); a Windows notification tells you, too
+- **Channel points** — optionally collects channel points, watch streaks and drops for the streams in focus
+- **Chat with 7TV, BetterTTV and FrankerFaceZ** — its own lightweight chat window that follows the marked stream instantly: third-party emotes (also 7TV personal emotes), 7TV name paints and badges, cheermotes, shared chats, recent history, polls and predictions, an emote picker, replies and Tab completion
 - **Tiny** — a single 2 MB `.exe`, no installation
 
 ## Download
@@ -31,27 +32,28 @@ Download `StreamDirector-<version>.exe` from the [latest release](https://github
 
 1. Open the channel list with **Menu** (bottom-left) or `S`; **Hide menu** closes it again.
 2. Add channels: type a name and press **+**, or use **Import** to paste a whole list (one per line). Ready-made lists for upcoming events are in the [Discussions](https://github.com/stefanpoensgen/stream-director/discussions).
-3. Switch channels on with the toggle next to their name. **LIVE** marks channels that are streaming right now.
+3. Switch channels on with the toggle next to their name. **LIVE** marks channels that are streaming right now; an offline one starts by itself as soon as it goes live.
 4. Click a channel (in the sidebar or a tile) to put it in focus — the focus is the only stream with sound. Hover a live channel in the list to see its category, title, viewers and who it is live with (Twitch Stream Together).
 5. The channels you follow on Twitch appear in the same list with a dimmed name — live ones on top. Click **Show followed channels** at the end of the list once and confirm on Twitch — StreamDirector asks only for permission to read your follows. Switch a followed channel on to add and start it, or click its name to add it and put it in focus.
-6. Hide the sidebar again with `S` before you go live.
+6. Hide the list again with `S`, double click the focus (or press `F11`) for fullscreen, and open the chat with `C`.
+
+StreamDirector remembers your channels, volumes and layout, and where its window was.
 
 ## Using it with OBS
 
-1. Start StreamDirector and set up your channels. Keep the window open — a **minimized window cannot be captured**.
+1. Start StreamDirector, set up your channels and choose the **Fixed** layout: every slot stays in place, and the bottom-left corner stays free for a facecam. Keep the window open — a **minimized window cannot be captured**.
 2. In OBS, add a source: **+** → **Window Capture**.
 3. Window: **[StreamDirector.exe]: StreamDirector**.
 4. Capture Method: **Windows 10 (1903 and up)**. Other methods may show a black picture.
 5. Keep **Client Area** enabled (default) — the title bar is then not part of the stream.
 6. Sound: enable **Capture Audio** in the Window Capture source. You get exactly the focus stream — no system sounds, Discord or other apps.
-7. The window content is exactly 1920×1080, so it fills a 1080p canvas without scaling.
+7. Click **Reset window to Full HD** at the bottom of the channel list: the window content is then exactly 1920×1080 and fills a 1080p canvas without scaling. That is also the size of the very first start.
 
 Tips for a clean picture:
 
 - Hide the sidebar (`S`) — it is part of the captured picture.
 - Move the mouse away from the window: hovering the focus shows its name and volume slider, and these are captured too.
 - `F11` switches to borderless fullscreen on the current monitor if you prefer that over a window.
-- Resized the window by accident? **Reset window to Full HD** at the bottom of the sidebar brings it back to exactly 1920×1080.
 
 ## Controls
 
@@ -67,31 +69,33 @@ Tips for a clean picture:
 | `S`       | Show/hide the sidebar                     |
 | `C`       | Open the chat window                      |
 | `F11`     | Fullscreen on/off                         |
-| `Escape`  | Close the import dialog                   |
+| `Escape`  | Leave fullscreen, close the import dialog |
 
 Buttons in the bottom-left corner: **Menu** / **Hide menu** (channel list), **Chat** (chat of the marked stream in its own window), **1** – **4** (how many streams share the focus, all of them audible), **Fixed** / **Fit** / **Fill** (layout), in Fill the split (side by side / stacked) and **Twitch login** / **Twitch logout**.
 
 In the chat window: **☺** opens the emote picker, `Tab` completes emotes and names (`@` for names only), `↑` recalls sent messages, `Ctrl` + mouse wheel scales the text, a click on a name mentions it and **↩** on a message replies to it. Scrolling up pauses the chat.
 
+A double click on the focus toggles fullscreen (in Fill it centers the cut-out instead).
+
 Hovering the focus shows its name with the resolution actually on screen (e.g. `1080p60`) and its viewers, its volume slider and mute button.
 
-Once the mouse has rested for 3 seconds the corner with the logo and buttons fades out (in the fit layout the tile names too); moving the mouse brings them back.
+Once the mouse has rested for 3 seconds, the pointer, the overlays of the focus and the corner with the logo and buttons fade out (in the fit layout the tile names too); moving the mouse brings them back.
 
 **Volume** is set per channel and remembered: hover the focus for its slider and mute button, or press `↑`/`↓` and `M`. Muting keeps the volume; changing the volume unmutes.
 
 ## Layout
 
-**Fixed** (default) keeps every slot in place, e.g. for capturing in OBS: an L shape — up to 7 tiles in the left column, the focus top-right, further tiles in the bottom row, logo and buttons bottom-left. The bottom-left corner stays free for a facecam. On a 1920×1080 window the focus is exactly 1680×945.
-
-**Fit** (`L`) is for watching on your own screen: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
+**Fit** (default) makes the most of your window: the focus gets the largest 16:9 picture the window allows, the tiles form a strip below or left of it, whichever leaves the focus bigger. On a portrait monitor that is a full-width focus with big tiles below it; with 2 or 3 streams in focus they stack on top of each other.
 
 **Fill** covers the whole window with the streams in focus and cuts off what does not fit, e.g. two streams side by side at full height. You choose whether they sit side by side or on top of each other (`R`); a third stream shares the second half with the second one, four make two by two. Dragging a stream moves its cut-out (remembered per channel), so does the mouse wheel; a double click centers it again. To move a stream in focus to another slot, hold `Shift` while dragging it. The tiles and the buttons appear at the bottom edge while the mouse is over them.
+
+**Fixed** keeps every slot in place, e.g. for capturing in OBS: an L shape — up to 7 tiles in the left column, the focus top-right, further tiles in the bottom row, logo and buttons bottom-left. The bottom-left corner stays free for a facecam. On a 1920×1080 window the focus is exactly 1680×945.
 
 **Ultrawide** windows (wider than about 2.1:1, e.g. 3440×1440 in fullscreen) use the same layout in Fixed and Fit: the focus in the middle at full height, tiles alternating left and right of it, logo and buttons at the bottom of the left column.
 
 With several streams in focus they sit in a row, a column or two by two, whichever shows them largest. The layout follows the window size (F11, sidebar, resizing); players keep running.
 
-At most 14 streams play at the same time. Switching on one more stops the one you used longest ago.
+At most 14 channels can be switched on. One more switches off an offline one, or else the one you used longest ago.
 
 ## Twitch login and ads
 
@@ -99,16 +103,16 @@ At most 14 streams play at the same time. Switching on one more stops the one yo
 
 ## Troubleshooting
 
-| Problem                                   | Solution                                                                                                                                                                                      |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No sound in OBS                           | Enable **Capture Audio** in the Window Capture source, and check that the focus is not at 0 % volume.                                                                                         |
-| Black picture in OBS                      | Set the capture method to **Windows 10 (1903 and up)** and make sure the window is not minimized.                                                                                             |
-| A tile shows **OFFLINE**                  | The channel is not streaming. The player retries every 30 seconds and starts automatically.                                                                                                   |
-| A tile shows **UNAVAILABLE**              | The channel is live but cannot be played (subscriber-only or geo-blocked).                                                                                                                    |
-| The app does not start                    | The WebView2 runtime is part of Windows 10/11; on very old systems install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).                                     |
-| Reset everything                          | Close the app and delete `%LOCALAPPDATA%\StreamDirector` (channels, volumes, login).                                                                                                          |
-| Channels gone after updating from ≤ 0.0.6 | Versions up to 0.0.6 were a different app technology; their channel list is not carried over. Use **Import** to add the channels again.                                                       |
-| Streams stopped working for everybody     | StreamDirector uses Twitch's unofficial web API (the same one [streamlink](https://github.com/streamlink/streamlink) uses). If Twitch changes it, playback can break until an update follows. |
+| Problem                                   | Solution                                                                                                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No sound in OBS                           | Enable **Capture Audio** in the Window Capture source, and check that the focus is not at 0 % volume.                                                                                            |
+| Black picture in OBS                      | Set the capture method to **Windows 10 (1903 and up)** and make sure the window is not minimized.                                                                                                |
+| A stream shows **OFFLINE**                | The channel is not streaming. In focus it stays and retries every 30 seconds; a tile disappears within a minute and comes back once the channel is live (in the Fixed layout it keeps its slot). |
+| A tile shows **UNAVAILABLE**              | The channel is live but cannot be played (subscriber-only or geo-blocked).                                                                                                                       |
+| The app does not start                    | The WebView2 runtime is part of Windows 10/11; on very old systems install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).                                        |
+| Reset everything                          | Close the app and delete `%LOCALAPPDATA%\StreamDirector` (channels, volumes, login).                                                                                                             |
+| Channels gone after updating from ≤ 0.0.6 | Versions up to 0.0.6 were a different app technology; their channel list is not carried over. Use **Import** to add the channels again.                                                          |
+| Streams stopped working for everybody     | StreamDirector uses Twitch's unofficial web API (the same one [streamlink](https://github.com/streamlink/streamlink) uses). If Twitch changes it, playback can break until an update follows.    |
 
 ## Development
 
@@ -128,12 +132,18 @@ The frontend files are embedded into the exe, so changes need a `dotnet build` a
 
 ```
 host/                    C# WebView2 host
-  MainForm.cs            Window, popups, F11 fullscreen
+  MainForm.cs            Main window, popups, fullscreen
+  WindowPlacement.cs     Remembers where the windows were
+  SingleInstance.cs      One app per data folder, a second start activates the first
+  CrashRecovery.cs       Reloads a crashed page, reports a crashed browser process
+  AppPaths.cs            The data folder (logins, WebView2 profile, window placement)
   AppRequestHandler.cs   Answers all requests to https://localhost/* in-process
   TwitchClient.cs        Twitch API client (live status, HLS playlists)
   TwitchSession.cs       Login state (WebView2 cookies), logout
   AuthWindow.cs          Twitch window for login / connecting the follows, closes itself when done
   ChatWindow.cs          Chat window (chat.html), remembers position, size and zoom
+  ChannelPointsMiner.cs  Channel points, watch streaks and drops (own Twitch login)
+  LiveNotifications.cs   Windows notifications for channels that went live
   FollowsConnection.cs   Followed channels: own Twitch app (device login) + official API
   AudioRenderer.cs       Plays the relayed player audio from StreamDirector.exe (WASAPI)
   EmbeddedFiles.cs       Single-file support (embedded frontend, WebView2 assemblies and loader)
@@ -159,22 +169,22 @@ vendor/hls.light.mjs     Vendored hls.js
 - **Audio:** WebView2 plays sound from its own helper processes, which OBS's "Capture Audio" does not see as part of the StreamDirector window. So the players' audio goes through Web Audio into an AudioWorklet (WebView2 stays silent), is sent to the host in 10 ms chunks and played by `StreamDirector.exe` itself. Measured cost: 10–20 ms more latency than WebView2's own output.
 - **Single file:** frontend, licenses and the WebView2 assemblies are embedded resources. Only the native `WebView2Loader.dll` cannot run from memory; it is written once to `%LOCALAPPDATA%\StreamDirector\WebView2Loader\`.
 - **Followed channels:** the website login cannot read follows (Twitch blocks them on its internal API, and the token lacks `user:read:follows`). StreamDirector therefore has its own public Twitch app and asks for exactly that permission via the device code flow; `FollowsConnection.cs` keeps the tokens DPAPI-encrypted in `%LOCALAPPDATA%\StreamDirector\follows.dat` and reads the follows from the official API (Helix: `channels/followed` for all follows, cached 10 min, `streams/followed` for the live ones). Logout also removes this connection.
-- **Chat:** an own chat instead of Twitch's popout page — far lighter, fits the OLED theme and switches instantly, because every stream with a player stays joined in the background. An anonymous IRC connection reads, a second one with the website login sends (Twitch delivers your own messages to the reading connection, with emotes and badges). Emotes come from the public APIs of [7TV](https://7tv.app) (changes, name paints, badges and personal emotes of chatters arrive live via its EventAPI), [BetterTTV](https://betterttv.com) and [FrankerFaceZ](https://www.frankerfacez.com) (via BetterTTV's cache), recent history from [recent-messages](https://recent-messages.robotty.de) — these services see which channels the chat window is joined to. Polls, predictions and channel points stay with Twitch's own chat, one click away (**Twitch ↗**).
+- **Chat:** an own chat instead of Twitch's popout page — far lighter, fits the OLED theme and switches instantly, because every channel switched on stays joined in the background. An anonymous IRC connection reads, a second one with the website login sends (Twitch delivers your own messages to the reading connection, with emotes and badges). Emotes come from the public APIs of [7TV](https://7tv.app) (changes, name paints, badges and personal emotes of chatters arrive live via its EventAPI), [BetterTTV](https://betterttv.com) and [FrankerFaceZ](https://www.frankerfacez.com) (via BetterTTV's cache), recent history from [recent-messages](https://recent-messages.robotty.de) — these services see which channels the chat window is joined to. Polls and predictions are shown live; voting and spending channel points happens in Twitch's own chat, one click away (**Twitch ↗**).
 - **State** (channels, volumes, layout) lives in the WebView2 profile's `localStorage`.
 
-| Endpoint                          | Purpose                                                               |
-| --------------------------------- | --------------------------------------------------------------------- |
-| `GET /api/live?channels=a,b`      | Which of the channels are streaming, with title, category and viewers |
-| `GET /api/playlist/<name>.m3u8`   | HLS master playlist (with Turbo token if any)                         |
-| `GET /api/auth`                   | `{ "loggedIn": true/false }`                                          |
-| `POST /api/logout`                | Drop the Twitch session                                               |
-| `GET /api/follows`                | `{ connected, channels }` — all follows, live                         |
-| `POST /api/follows/connect`       | Start the Twitch device login for the follows                         |
-| `GET /api/chat/badges/<name>`     | Twitch's global chat badges and the channel's own                     |
-| `GET /api/chat/identity`          | `{ loggedIn, login, token }` — the chat sends over IRC with it        |
-| `GET /api/chat/emotes`            | The logged-in user's own Twitch emotes, by owner                      |
-| `GET /api/chat/cheermotes/<name>` | Global and channel cheermotes with tiers and colors                   |
-| `GET /api/chat/channels?ids=a,b`  | Login and display name by user ID (shared chat sources)               |
+| Endpoint                          | Purpose                                                                |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/live?channels=a,b`      | Which of the channels are streaming, with title, category and viewers  |
+| `GET /api/playlist/<name>.m3u8`   | HLS master playlist (with Turbo token if any)                          |
+| `GET /api/auth`                   | `{ loggedIn, expired }` — expired: Twitch no longer accepts the login  |
+| `POST /api/logout`                | Drop the Twitch session, the follows and the channel points connection |
+| `GET /api/follows`                | `{ connected, channels }` — all follows, live                          |
+| `POST /api/follows/connect`       | Start the Twitch device login for the follows                          |
+| `GET /api/chat/badges/<name>`     | Twitch's global chat badges and the channel's own                      |
+| `GET /api/chat/identity`          | `{ loggedIn, login, token }` — the chat sends over IRC with it         |
+| `GET /api/chat/emotes`            | The logged-in user's own Twitch emotes, by owner                       |
+| `GET /api/chat/cheermotes/<name>` | Global and channel cheermotes with tiers and colors                    |
+| `GET /api/chat/channels?ids=a,b`  | Login and display name by user ID (shared chat sources)                |
 
 ### Dependencies
 
