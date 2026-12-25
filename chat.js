@@ -73,7 +73,7 @@ const IDENTITY_RETRY_MAX_DELAY_MS = 60_000;
 
 const dom = {};
 
-/** login → { login, displayName, roomId, messages, roomState, badges, cheermotes, twitchEmotes, chatters } */
+/** login → { login, displayName, roomId, messages, roomState, badges, cheermotes, twitchEmotes, chatters, draft } */
 const channels = new Map();
 // Other channels of a shared chat (Stream Together), by room ID:
 // { login, displayName, badges, cheermotes, twitchEmotes }
@@ -237,6 +237,7 @@ function joinChannel(login, displayName) {
     cheermotes: null,
     twitchEmotes: new Map(), // the channel's own Twitch emotes by name (sub and follower emotes)
     chatters: new Map(), // login → display name, most recent last
+    draft: null, // { text, reply } while another channel is shown
     // Mod actions seen while the history is still loading — they apply to it as well
     pendingModeration: [],
   };
@@ -914,10 +915,11 @@ async function loadOwnTwitchEmotes() {
 function show(channel) {
   if (channel === shown) return;
 
+  keepDraft();
   shown = channel;
-  cancelReply();
   resetCompletion();
   closeSuggestions();
+  restoreDraft();
   // Sending needs the writing connection in the channel; joined once, it stays
   if (channel) writer?.join(channel.login);
 
@@ -1405,13 +1407,31 @@ function sendMessage() {
   cancelReply();
 }
 
+/** What is being written belongs to its channel — the chat follows the marked stream, also mid-sentence. */
+function keepDraft() {
+  if (shown) shown.draft = { text: dom.input.value, reply };
+}
+
+function restoreDraft() {
+  const { text = '', reply: draftReply = null } = shown?.draft ?? {};
+  dom.input.value = text;
+  sentHistoryIndex = -1;
+
+  if (draftReply) showReply(draftReply);
+  else cancelReply();
+}
+
 function startReply(message) {
   if (!identity) return;
 
+  showReply(message);
+  dom.input.focus();
+}
+
+function showReply(message) {
   reply = message;
   dom.replyText.textContent = `Replying to @${message.displayName}: ${message.text}`;
   dom.replyBar.classList.remove('hidden');
-  dom.input.focus();
 }
 
 function cancelReply() {
