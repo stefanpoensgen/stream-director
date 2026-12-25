@@ -17,7 +17,9 @@ const VIEW_SIZES = [1, 2, 3, 4];
 // 'fixed' keeps the L shape (made for a 1920×1080 OBS scene), 'fit' fits the window,
 // 'fill' covers the window with the focus streams (edges cut off) and shows the tiles on hover
 const LAYOUT_MODES = ['fixed', 'fit', 'fill'];
-const DEFAULT_LAYOUT_MODE = 'fixed';
+const DEFAULT_LAYOUT_MODE = 'fit';
+// Saved before there was a choice — whoever set up a scene around the L shape keeps it
+const LAYOUT_MODE_WITHOUT_CHOICE = 'fixed';
 // Layout modes as older versions saved them
 const LEGACY_LAYOUT_MODES = { obs: 'fixed', viewer: 'fit' };
 // Drag & drop payload: the dragged channel (own type, so dropped text or files are ignored)
@@ -327,7 +329,7 @@ function restoreState() {
     state.lastFocus = valid.has(data.lastFocus) ? data.lastFocus : null;
     state.sidebarCollapsed = data.sidebarCollapsed === true;
     const layoutMode = LEGACY_LAYOUT_MODES[data.layoutMode] ?? data.layoutMode;
-    state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : DEFAULT_LAYOUT_MODE;
+    state.layoutMode = LAYOUT_MODES.includes(layoutMode) ? layoutMode : LAYOUT_MODE_WITHOUT_CHOICE;
     state.fillSplit = FILL_SPLITS.includes(data.fillSplit) ? data.fillSplit : DEFAULT_FILL_SPLIT;
     state.notifyLive = data.notifyLive !== false;
     state.mining = data.mining === true;
