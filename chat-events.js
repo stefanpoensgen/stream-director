@@ -4,18 +4,14 @@
 // PubSub, usable without login), the state at connect time from the host (GQL).
 // ═══════════════════════════════════════════════════════════════════
 
-const HERMES_URL = 'wss://hermes.twitch.tv/v1?clientId=kimne78kx3ncx6brgo4mv6wki5h1ko';
+import { createHermesConnection } from './hermes.js';
+
 const TOPICS = {
   poll: 'polls',
   prediction: 'predictions-channel-v1',
   pin: 'pinned-chat-updates-v1',
   hypeTrain: 'hype-train-events-v2',
 };
-// Hermes announces its keepalive interval; this many of them without any frame means the socket is dead
-const MISSED_KEEPALIVES = 2;
-const DEFAULT_KEEPALIVE_SECONDS = 15;
-const RECONNECT_BASE_DELAY_MS = 1000;
-const RECONNECT_MAX_DELAY_MS = 30_000;
 // An ended poll or a resolved prediction keeps showing its result this long
 const RESULT_LINGER_MS = 60_000;
 const MS_PER_SECOND = 1000;
@@ -383,22 +379,19 @@ export function expire(state, now = Date.now()) {
 // ─── Live feed ─────────────────────────────────────────────────────
 
 /**
- * Follows one channel at a time. On every connect it subscribes, loads the snapshot and replaces
- * the state with it, then applies what arrived meanwhile — a missed final event cannot leave a
- * stale banner. Switching channels opens a new socket (Hermes has no captured unsubscribe).
+ * Follows one channel at a time. On every connect it loads the snapshot and replaces the state
+ * with it, then applies what arrived meanwhile — a missed final event cannot leave a stale banner.
  *
  * @param {{ loadSnapshot: (login: string) => Promise<object|null>,
  *           onChange: (state: object) => void }} options
  */
 export function createEventFeed({ loadSnapshot, onChange }) {
-  let target = null; // { login, roomId }
-  // The open socket: { socket, pending } — pending holds the notifications ([kind, payload, receivedAt]) that
-  // arrive while its snapshot loads; a reconnect replaces the object, so late replies of an old one drop
-  let connection = null;
+  const hermes = createHermesConnection({ onConnected: loadState, onNotification: receive });
+  let target = null; // { login, roomId, kinds: Map topic → key of TOPICS }
+  // While a snapshot loads: the notifications ([kind, payload, receivedAt]) that arrive meanwhile.
+  // Every load has its own array, so a late snapshot of an earlier one is recognized and dropped.
+  let pending = null;
   let state = EMPTY_STATE;
-  let watchdog = null;
-  let reconnectTimer = null;
-  let reconnectAttempt = 0;
 
   const setState = (next) => {
     if (next === state) return;
@@ -411,121 +404,39 @@ export function createEventFeed({ loadSnapshot, onChange }) {
     if (target?.login === login && target?.roomId === roomId) return;
 
     stop();
-    target = { login, roomId };
-    connect();
+    const kinds = new Map(
+      Object.entries(TOPICS).map(([kind, topic]) => [`${topic}.${roomId}`, kind]),
+    );
+    target = { login, roomId, kinds };
+    hermes.setTopics(kinds.keys());
   }
 
   function stop() {
     target = null;
-    closeSocket();
-    clearTimeout(reconnectTimer);
-    reconnectAttempt = 0;
+    pending = null;
+    hermes.close();
     setState(EMPTY_STATE);
   }
 
-  function closeSocket() {
-    clearTimeout(watchdog);
-    if (!connection) return;
-
-    const { socket } = connection;
-    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
-    socket.close();
-    connection = null;
-  }
-
-  function connect() {
-    const current = { socket: new WebSocket(HERMES_URL), pending: null };
-    const { socket } = current;
-    const subscriptions = new Map(); // subscription id → kind
-    let keepaliveMs = DEFAULT_KEEPALIVE_SECONDS * MS_PER_SECOND;
-    connection = current;
-
-    const armWatchdog = () => {
-      clearTimeout(watchdog);
-      watchdog = setTimeout(reconnect, keepaliveMs * MISSED_KEEPALIVES);
-    };
-
-    socket.onmessage = ({ data }) => {
-      armWatchdog();
-      let message;
-      try {
-        message = JSON.parse(data);
-      } catch {
-        return;
-      }
-
-      switch (message.type) {
-        case 'welcome':
-          keepaliveMs =
-            (message.welcome?.keepaliveSec ?? DEFAULT_KEEPALIVE_SECONDS) * MS_PER_SECOND;
-          armWatchdog();
-          subscribe(socket, subscriptions);
-          loadState(current);
-          break;
-        case 'notification': {
-          const kind = subscriptions.get(message.notification?.subscription?.id);
-          if (kind) receive(current, kind, message.notification.pubsub);
-          break;
-        }
-        case 'reconnect':
-          reconnect();
-          break;
-      }
-    };
-    socket.onclose = reconnect;
-    armWatchdog();
-  }
-
-  function subscribe(socket, subscriptions) {
-    for (const [kind, topic] of Object.entries(TOPICS)) {
-      const id = crypto.randomUUID();
-      subscriptions.set(id, kind);
-      socket.send(
-        JSON.stringify({
-          type: 'subscribe',
-          id: crypto.randomUUID(),
-          subscribe: { id, type: 'pubsub', pubsub: { topic: `${topic}.${target.roomId}` } },
-          timestamp: new Date().toISOString(),
-        }),
-      );
-    }
-  }
-
-  async function loadState(current) {
-    current.pending = [];
+  async function loadState() {
+    const buffered = [];
+    pending = buffered;
     const snapshot = await loadSnapshot(target.login);
-    if (current !== connection) return; // reconnected or another channel by now
+    if (pending !== buffered) return; // reconnected or another channel by now
 
-    const buffered = current.pending;
-    current.pending = null;
+    pending = null;
     let next = snapshot ? applySnapshot(state, snapshot) : state;
     for (const [kind, payload, receivedAt] of buffered) {
       next = applyNotification(next, kind, payload, receivedAt);
     }
     setState(next);
-    reconnectAttempt = 0;
   }
 
-  function receive(current, kind, rawPayload) {
-    let payload;
-    try {
-      payload = JSON.parse(rawPayload);
-    } catch {
-      return;
-    }
+  function receive(topic, payload) {
+    const kind = target.kinds.get(topic);
 
-    if (current.pending) current.pending.push([kind, payload, Date.now()]);
+    if (pending) pending.push([kind, payload, Date.now()]);
     else setState(applyNotification(state, kind, payload));
-  }
-
-  function reconnect() {
-    closeSocket();
-    if (!target) return;
-
-    const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** reconnectAttempt, RECONNECT_MAX_DELAY_MS);
-    reconnectAttempt++;
-    clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(connect, delay);
   }
 
   return {

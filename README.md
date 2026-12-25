@@ -149,6 +149,7 @@ host/                    C# WebView2 host
   EmbeddedFiles.cs       Single-file support (embedded frontend, WebView2 assemblies and loader)
   NativeMethods.cs       Win32 helpers (icon, dark title bar)
 index.html, app.js       Frontend: state, layout, players, volume, hotkeys
+hermes.js                Twitch's live events by topic (polls, predictions, …)
 player.js                HLS player per channel (360p tile / source focus)
 audio-relay.js           Routes player audio via Web Audio to the host
 audio-tap.js             AudioWorklet that hands out 10 ms PCM chunks
