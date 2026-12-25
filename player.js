@@ -79,13 +79,13 @@ function createAudioOutput(video, audioRelay) {
 
 /**
  * Creates a muted tile player inside `container`.
- * `onOnline` / `onOffline` report whether the channel is streaming,
+ * `onOnline` / `onOffline` report whether the channel is streaming, `onPlaying` that its media arrives,
  * `onUnavailable` that it streams but cannot be played (subscriber-only, geo-blocked).
  */
 export function createPlayer(
   channel,
   container,
-  { audioRelay, onOnline, onOffline, onUnavailable },
+  { audioRelay, onOnline, onPlaying, onOffline, onUnavailable },
 ) {
   const video = document.createElement('video');
   video.muted = true;
@@ -100,6 +100,7 @@ export function createPlayer(
   let retryTimer = null;
   let isDestroyed = false;
   let lastMediaAt = Date.now();
+  let hasMedia = false; // since the last start
   let lastErrorAt = 0;
 
   const desiredLevel = () => (isFocused ? levels.source : levels.tile);
@@ -125,7 +126,13 @@ export function createPlayer(
       onOnline();
     });
 
-    hls.on(Hls.Events.FRAG_BUFFERED, markMediaArrived);
+    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      markMediaArrived();
+      if (hasMedia) return;
+
+      hasMedia = true;
+      onPlaying();
+    });
 
     hls.on(Hls.Events.ERROR, (_event, data) => {
       lastErrorAt = Date.now();
@@ -136,7 +143,10 @@ export function createPlayer(
         return;
       }
 
-      const status = data.response?.code;
+      // Only the master playlist tells whether the channel streams. A missing segment or rendition
+      // may just be a hiccup — the restart asks for the master playlist again.
+      const isMasterPlaylist = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR;
+      const status = isMasterPlaylist ? data.response?.code : null;
       if (status === HTTP_NOT_FOUND) onOffline();
       if (status === HTTP_FORBIDDEN) onUnavailable();
 
@@ -152,6 +162,7 @@ export function createPlayer(
     hls?.destroy();
     hls = null;
     levels = null;
+    hasMedia = false;
   }
 
   /** Exactly one pending restart at a time — an error and `ended` may both ask for one. */
@@ -219,7 +230,7 @@ export function createPlayer(
 
     /** Whether the stream really arrives, whatever Twitch's live status says. */
     isReceiving() {
-      return levels !== null && Date.now() - lastMediaAt < STALL_RESTART_MS;
+      return hasMedia && Date.now() - lastMediaAt < STALL_RESTART_MS;
     },
 
     /** Rendition actually on screen, e.g. "1080p60"; null before the first frame. */

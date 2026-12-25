@@ -92,7 +92,7 @@ const state = {
 // One audio relay for all players, created in init() (null outside the WebView2 host)
 let audioRelay = null;
 
-// Maps channel name → { container, player, streamInfo, details, volumeOsd, volumeControl, qualityBadge: HTMLElement|null }
+// Maps channel name → { container, player, hasEnded: its broadcast ended while it played, streamInfo, details, volumeOsd, volumeControl, qualityBadge: HTMLElement|null }
 const players = new Map();
 
 // Tracks which channels are actually streaming
@@ -451,6 +451,7 @@ function setFocus(name) {
   // Auto-activate if not live
   if (!state.liveSet.has(name)) addLive(name);
 
+  keepWhenEnded(name);
   joinFocusGroup(name);
   markFocus(name);
 
@@ -468,6 +469,35 @@ function markFocus(name) {
 
   state.focus = name;
   touchLru(name);
+}
+
+/** An ended stream the user puts into focus stays there, e.g. to wait for it to come back. */
+function keepWhenEnded(name) {
+  if (players.has(name)) players.get(name).hasEnded = false;
+}
+
+/**
+ * Streams in focus whose broadcast ended give their place to the most recently used ones that
+ * still play. Runs whenever a stream ends or starts: there may be no other one at first.
+ */
+function replaceEndedFocus() {
+  let hasChanged = false;
+  for (const ended of state.focusGroup.filter((name) => players.get(name)?.hasEnded)) {
+    const next = state.lru.findLast(
+      (name) => !state.focusGroup.includes(name) && players.get(name)?.player.isReceiving(),
+    );
+    if (!next) break;
+
+    state.focusGroup[state.focusGroup.indexOf(ended)] = next;
+    if (state.focus === ended) markFocus(next);
+    else touchLru(next);
+    hasChanged = true;
+  }
+  if (!hasChanged) return;
+
+  syncPlayers();
+  renderSidebar();
+  saveState();
 }
 
 /** Puts `name` into the focus area — into a free slot, else in place of the marked stream. */
@@ -501,8 +531,11 @@ function moveStream(source, target) {
     if (targetSlot !== -1) group[targetSlot] = source;
     if (sourceSlot !== -1) group[sourceSlot] = target;
 
-    if (sourceSlot === -1) markFocus(source);
-    if (targetSlot === -1) markFocus(target);
+    const entering = sourceSlot === -1 ? source : targetSlot === -1 ? target : null;
+    if (entering) {
+      keepWhenEnded(entering);
+      markFocus(entering);
+    }
   }
 
   syncPlayers();
@@ -542,6 +575,7 @@ function setViewSize(size) {
   renderSidebar();
   syncViewSwitch();
   saveState();
+  replaceEndedFocus(); // a stream that just left the focus may take over from an ended one
 }
 
 function syncViewSwitch() {
@@ -560,7 +594,17 @@ function cycleFocus(direction) {
 
   const idx = ordered.indexOf(state.focus);
   const next = idx === -1 ? 0 : mod(idx + direction, ordered.length);
-  setFocus(ordered[next]);
+  const name = ordered[next];
+  if (!state.focusGroup.includes(name)) {
+    setFocus(name);
+    return;
+  }
+
+  // Only passing over: an ended stream may still be replaced
+  markFocus(name);
+  syncPlayers();
+  renderSidebar();
+  saveState();
 }
 
 /** Recall last focused channel. */
@@ -1829,20 +1873,29 @@ function createPlayerSlot(name) {
   // All players are direct grid children of .content
   dom.content.appendChild(container);
 
+  let hasPlayed = false; // since it was last offline
   const player = createPlayer(name, container, {
     audioRelay,
     onOnline() {
       badge.classList.add('hidden');
       onlineSet.add(name);
+      players.get(name).hasEnded = false;
       offlineSet.delete(name); // back before the next live check
       renderSidebar();
       channelPoints?.watchedChanged();
+    },
+    onPlaying() {
+      hasPlayed = true;
+      replaceEndedFocus();
     },
     onOffline() {
       badge.textContent = 'OFFLINE';
       badge.classList.remove('hidden');
       onlineSet.delete(name);
       liveStreams.delete(name);
+      if (hasPlayed) players.get(name).hasEnded = true;
+      hasPlayed = false;
+      replaceEndedFocus();
       renderSidebar();
       channelPoints?.watchedChanged();
     },
@@ -1858,6 +1911,7 @@ function createPlayerSlot(name) {
   players.set(name, {
     container,
     player,
+    hasEnded: false,
     streamInfo,
     details,
     volumeOsd,

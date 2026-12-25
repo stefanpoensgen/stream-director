@@ -18,6 +18,7 @@ StreamDirector plays up to 14 Twitch channels in one window: one to four large *
 - **Twitch Turbo support** — log in once and all streams play without ads
 - **Followed channels** — everything you follow on Twitch right in the list, live ones on top
 - **Starts by itself** — a channel you switched on gets its tile when it goes live and gives the place back when it ends (in the fixed layout every slot stays); a Windows notification tells you, too
+- **Never stuck on an ended stream** — when the stream in focus ends, the most recently used one takes its place
 - **Channel points** — optionally collects channel points, watch streaks and drops for the streams in focus
 - **Chat with 7TV, BetterTTV and FrankerFaceZ** — its own lightweight chat window that follows the marked stream instantly: third-party emotes (also 7TV personal emotes), 7TV name paints and badges, cheermotes, shared chats, recent history, polls and predictions, an emote picker, replies and Tab completion
 - **Tiny** — a single 2 MB `.exe`, no installation
@@ -81,6 +82,8 @@ Hovering the focus shows its name with the resolution actually on screen (e.g. `
 
 Once the mouse has rested for 3 seconds, the pointer, the overlays of the focus and the corner with the logo and buttons fade out (in the fit layout the tile names too); moving the mouse brings them back.
 
+**When a stream in focus ends**, the most recently used one that is still live takes its place. With one stream in focus, `F` goes back.
+
 **Volume** is set per channel and remembered: hover the focus for its slider and mute button, or press `↑`/`↓` and `M`. Muting keeps the volume; changing the volume unmutes.
 
 ## Layout
@@ -103,16 +106,16 @@ At most 14 channels can be switched on. One more switches off an offline one, or
 
 ## Troubleshooting
 
-| Problem                                   | Solution                                                                                                                                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| No sound in OBS                           | Enable **Capture Audio** in the Window Capture source, and check that the focus is not at 0 % volume.                                                                                            |
-| Black picture in OBS                      | Set the capture method to **Windows 10 (1903 and up)** and make sure the window is not minimized.                                                                                                |
-| A stream shows **OFFLINE**                | The channel is not streaming. In focus it stays and retries every 30 seconds; a tile disappears within a minute and comes back once the channel is live (in the Fixed layout it keeps its slot). |
-| A tile shows **UNAVAILABLE**              | The channel is live but cannot be played (subscriber-only or geo-blocked).                                                                                                                       |
-| The app does not start                    | The WebView2 runtime is part of Windows 10/11; on very old systems install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).                                        |
-| Reset everything                          | Close the app and delete `%LOCALAPPDATA%\StreamDirector` (channels, volumes, login).                                                                                                             |
-| Channels gone after updating from ≤ 0.0.6 | Versions up to 0.0.6 were a different app technology; their channel list is not carried over. Use **Import** to add the channels again.                                                          |
-| Streams stopped working for everybody     | StreamDirector uses Twitch's unofficial web API (the same one [streamlink](https://github.com/streamlink/streamlink) uses). If Twitch changes it, playback can break until an update follows.    |
+| Problem                                   | Solution                                                                                                                                                                                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No sound in OBS                           | Enable **Capture Audio** in the Window Capture source, and check that the focus is not at 0 % volume.                                                                                                                                              |
+| Black picture in OBS                      | Set the capture method to **Windows 10 (1903 and up)** and make sure the window is not minimized.                                                                                                                                                  |
+| A stream shows **OFFLINE**                | The channel is not streaming. In focus it stays when you put it there or nothing else is playing, and retries every 30 seconds; a tile disappears within a minute and comes back once the channel is live (in the Fixed layout it keeps its slot). |
+| A tile shows **UNAVAILABLE**              | The channel is live but cannot be played (subscriber-only or geo-blocked).                                                                                                                                                                         |
+| The app does not start                    | The WebView2 runtime is part of Windows 10/11; on very old systems install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).                                                                                          |
+| Reset everything                          | Close the app and delete `%LOCALAPPDATA%\StreamDirector` (channels, volumes, login).                                                                                                                                                               |
+| Channels gone after updating from ≤ 0.0.6 | Versions up to 0.0.6 were a different app technology; their channel list is not carried over. Use **Import** to add the channels again.                                                                                                            |
+| Streams stopped working for everybody     | StreamDirector uses Twitch's unofficial web API (the same one [streamlink](https://github.com/streamlink/streamlink) uses). If Twitch changes it, playback can break until an update follows.                                                      |
 
 ## Development
 
