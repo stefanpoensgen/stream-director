@@ -18,7 +18,7 @@ StreamDirector plays up to 14 Twitch channels in one window: one to four large *
 - **Twitch Turbo support** — log in once and all streams play without ads
 - **Followed channels** — everything you follow on Twitch right in the list, live ones on top
 - **Starts by itself** — a channel you switched on gets its tile when it goes live and gives the place back when it ends (in the fixed layout every slot stays); a Windows notification tells you, too
-- **Never stuck on an ended stream** — when the stream in focus ends, the most recently used one takes its place
+- **Never stuck on an ended stream** — when the stream in focus ends, the most recently used one takes its place; when it raids another channel, one click takes you along
 - **Channel points** — optionally collects channel points, watch streaks and drops for the streams in focus
 - **Chat with 7TV, BetterTTV and FrankerFaceZ** — its own lightweight chat window that follows the marked stream instantly: third-party emotes (also 7TV personal emotes), 7TV name paints and badges, cheermotes, shared chats, recent history, polls and predictions, an emote picker, replies and Tab completion
 - **Tiny** — a single 2 MB `.exe`, no installation
@@ -82,7 +82,7 @@ Hovering the focus shows its name with the resolution actually on screen (e.g. `
 
 Once the mouse has rested for 3 seconds, the pointer, the overlays of the focus and the corner with the logo and buttons fade out (in the fit layout the tile names too); moving the mouse brings them back.
 
-**When a stream in focus ends**, the most recently used one that is still live takes its place. With one stream in focus, `F` goes back.
+**When a stream in focus ends**, the most recently used one that is still live takes its place. With one stream in focus, `F` goes back. If the streamer raids another channel, a hint offers to go along: **Watch …** puts the target in focus and adds it to your list.
 
 **Volume** is set per channel and remembered: hover the focus for its slider and mute button, or press `↑`/`↓` and `M`. Muting keeps the volume; changing the volume unmutes.
 
@@ -153,7 +153,8 @@ host/                    C# WebView2 host
   NativeMethods.cs       Win32 helpers (icon, dark title bar)
 index.html, app.js       Frontend: state, layout, players, volume, hotkeys
 channel-search.js        Suggestions while adding a channel
-hermes.js                Twitch's live events by topic (polls, predictions, …)
+raids.js                 Hint to go along with a raid
+hermes.js                Twitch's live events by topic (raids, polls, predictions, …)
 player.js                HLS player per channel (360p tile / source focus)
 audio-relay.js           Routes player audio via Web Audio to the host
 audio-tap.js             AudioWorklet that hands out 10 ms PCM chunks

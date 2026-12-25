@@ -798,6 +798,7 @@ ul {
  * Bottom-left cell is empty (facecam overlay space).
  * grid-template set by JS (updateGridLayout).                       */
 .content {
+  position: relative; /* anchor of the raid hint */
   flex: 1;
   /* Never wider/taller than the window: a fixed-width grid column must not grow the area
      (it would keep the wide layout active after the window got narrower again) */
@@ -832,6 +833,56 @@ ul {
 .focus-empty-icon {
   font-size: 48px;
   opacity: 0.3;
+}
+
+/* ─── Raid Hint ──────────────────────────────────────────────────── */
+/* Below the volume overlay and the label of the focus, above every slot */
+.raid-hint {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 16px);
+  padding: 8px 8px 8px 14px;
+  font-size: 14px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.raid-hint.hidden {
+  display: none;
+}
+
+.raid-hint-join {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--accent);
+  border-radius: var(--radius);
+  transition: background var(--transition);
+}
+
+.raid-hint-join:hover {
+  background: var(--accent-hover);
+}
+
+.raid-hint-dismiss {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.raid-hint-dismiss:hover {
+  color: var(--text);
 }
 
 /* ─── Player Slot (shared) ───────────────────────────────────────── */

@@ -8,6 +8,7 @@ import { createChannelSearch } from './channel-search.js';
 import { CHAT_SYNC_CHANNEL, CHAT_SYNC_TYPES } from './chat-sync.js';
 import { createLiveNotifier } from './live-notifier.js';
 import { createPlayer } from './player.js';
+import { createRaidWatcher } from './raids.js';
 
 // ─── Configuration ──────────────────────────────────────────────────
 const STORAGE_KEY = 'stream-director';
@@ -119,6 +120,7 @@ function cacheDom() {
   dom.addChannelForm = document.getElementById('add-channel-form');
   dom.addChannelInput = document.getElementById('add-channel-input');
   dom.searchResults = document.getElementById('search-results');
+  dom.raidHint = document.getElementById('raid-hint');
   dom.twitchLogin = document.getElementById('twitch-login');
   dom.twitchLogout = document.getElementById('twitch-logout');
   dom.branding = document.getElementById('branding');
@@ -143,6 +145,7 @@ function cacheDom() {
 function init() {
   cacheDom();
   audioRelay = createAudioRelay();
+  raidWatcher = createRaidWatcher({ element: dom.raidHint, onJoin: joinRaid });
 
   restoreState();
   applySidebarState();
@@ -218,7 +221,7 @@ async function checkAllLive() {
     updateOfflineChannels(names, streams);
     renderSidebar();
     publishChatState(); // display names for the chat header
-    channelPoints?.watchedChanged();
+    focusChanged();
   } finally {
     liveCheckRunning = false;
   }
@@ -476,6 +479,9 @@ function keepWhenEnded(name) {
   if (players.has(name)) players.get(name).hasEnded = false;
 }
 
+/** Stream that ended in focus → the one that has its place now. */
+const focusSuccessors = new Map();
+
 /**
  * Streams in focus whose broadcast ended give their place to the most recently used ones that
  * still play. Runs whenever a stream ends or starts: there may be no other one at first.
@@ -489,6 +495,10 @@ function replaceEndedFocus() {
     if (!next) break;
 
     state.focusGroup[state.focusGroup.indexOf(ended)] = next;
+    for (const [source, successor] of focusSuccessors) {
+      if (successor === ended) focusSuccessors.set(source, next);
+    }
+    focusSuccessors.set(ended, next);
     if (state.focus === ended) markFocus(next);
     else touchLru(next);
     hasChanged = true;
@@ -629,6 +639,7 @@ function addChannel(name) {
     const stream = streams?.get(normalized);
     if (stream) markOnline(normalized, stream);
     renderSidebar();
+    focusChanged();
   });
   renderSidebar();
   saveState();
@@ -750,6 +761,39 @@ function watchedChannels() {
   const others = state.focusGroup.filter((name) => name !== state.focus);
 
   return [state.focus, ...others].filter((name) => name && onlineSet.has(name));
+}
+
+/** The streams in focus, or whether they are live, changed — for everything that follows them. */
+function focusChanged() {
+  channelPoints?.watchedChanged();
+  raidWatcher.watch(watchedChannels().flatMap((name) => liveStreams.get(name)?.id ?? []));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Raids
+// ═══════════════════════════════════════════════════════════════════
+
+let raidWatcher = null; // created in init()
+
+/** Follows a raid: the target takes the place of the raiding stream, or of the one that replaced it when it ended. */
+function joinRaid(source, target) {
+  if (!state.channels.some((channel) => channel.name === target) && !addChannel(target)) return;
+
+  const group = state.focusGroup;
+  const slot = group.indexOf(group.includes(source) ? source : focusSuccessors.get(source));
+  if (slot === -1 || group.includes(target)) {
+    setFocus(target);
+    return;
+  }
+
+  addLive(target); // may switch off another channel, which replaces the group array
+  state.focusGroup[slot] = target;
+  keepWhenEnded(target);
+  markFocus(target);
+
+  syncPlayers();
+  renderSidebar();
+  saveState();
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1791,7 +1835,7 @@ function syncPlayers() {
   dom.focusEmpty.classList.toggle('hidden', players.size > 0);
 
   publishChatState();
-  channelPoints?.watchedChanged();
+  focusChanged();
 }
 
 /** Shows the mark outline briefly — a permanent frame around one stream was found distracting. */
@@ -1880,9 +1924,10 @@ function createPlayerSlot(name) {
       badge.classList.add('hidden');
       onlineSet.add(name);
       players.get(name).hasEnded = false;
+      focusSuccessors.delete(name); // a new broadcast — its raid has nothing to do with the last end
       offlineSet.delete(name); // back before the next live check
       renderSidebar();
-      channelPoints?.watchedChanged();
+      focusChanged();
     },
     onPlaying() {
       hasPlayed = true;
@@ -1897,7 +1942,7 @@ function createPlayerSlot(name) {
       hasPlayed = false;
       replaceEndedFocus();
       renderSidebar();
-      channelPoints?.watchedChanged();
+      focusChanged();
     },
     onUnavailable() {
       // Live, but Twitch refuses playback (subscriber-only, geo-blocked)

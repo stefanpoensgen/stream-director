@@ -112,7 +112,7 @@ internal sealed class TwitchClient
 
     /// <summary>
     /// The channels of <paramref name="names"/> that are currently streaming, with what they stream:
-    /// login, displayName, title, game (the category), viewers and liveWith (see <see cref="FetchLiveWithAsync"/>).
+    /// id, login, displayName, title, game (the category), viewers and liveWith (see <see cref="FetchLiveWithAsync"/>).
     /// </summary>
     public async Task<List<object>> FetchLiveStreamsAsync(IReadOnlyList<string> names)
     {
@@ -139,6 +139,7 @@ internal sealed class TwitchClient
         return liveUsers
             .Select(live => (object)new
             {
+                id = (string)live.User["id"],
                 login = (string)live.User["login"],
                 displayName = live.User["displayName"] as string,
                 title = (live.User["broadcastSettings"] as IDictionary)?["title"] as string,
