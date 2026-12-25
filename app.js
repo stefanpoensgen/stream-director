@@ -10,6 +10,7 @@ import { createPlayer } from './player.js';
 
 // ─── Configuration ──────────────────────────────────────────────────
 const STORAGE_KEY = 'stream-director';
+const SAVE_DELAY_MS = 300; // collects quick changes (e.g. a volume drag) into one write
 const DEFAULT_MAX_PLAYERS = 14;
 // How many streams share the focus area (1 to 4)
 const VIEW_SIZES = [1, 2, 3, 4];
@@ -22,6 +23,7 @@ const LEGACY_LAYOUT_MODES = { obs: 'fixed', viewer: 'fit' };
 // Drag & drop payload: the dragged channel (own type, so dropped text or files are ignored)
 const DRAG_TYPE = 'application/x-stream-director-channel';
 const LIVE_CHECK_INTERVAL_MS = 60_000;
+const LOGIN_CHECK_INTERVAL_MS = 60_000; // a login can expire while the app runs
 const QUALITY_BADGE_INTERVAL_MS = 2000;
 const RESOLUTION_REFRESH_MS = 1000;
 const RESET_WINDOW_MESSAGE = 'reset-window-size';
@@ -109,6 +111,7 @@ function cacheDom() {
   dom.addChannelForm = document.getElementById('add-channel-form');
   dom.addChannelInput = document.getElementById('add-channel-input');
   dom.twitchLogin = document.getElementById('twitch-login');
+  dom.twitchLogout = document.getElementById('twitch-logout');
   dom.branding = document.getElementById('branding');
   dom.layoutSwitch = document.getElementById('layout-switch');
   dom.splitSwitch = document.getElementById('split-switch');
@@ -150,6 +153,7 @@ function init() {
   checkAllLive();
   setInterval(checkAllLive, LIVE_CHECK_INTERVAL_MS);
   refreshLoginState();
+  setInterval(refreshLoginState, LOGIN_CHECK_INTERVAL_MS);
   refreshFollowedLive();
   setInterval(refreshFollowedLive, LIVE_CHECK_INTERVAL_MS);
 
@@ -218,30 +222,34 @@ let saveTimer = null;
 
 function saveState() {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          channels: state.channels,
-          live: [...state.liveSet],
-          focus: state.focus,
-          viewSize: state.viewSize,
-          focusGroup: state.focusGroup,
-          lru: state.lru,
-          lastFocus: state.lastFocus,
-          sidebarCollapsed: state.sidebarCollapsed,
-          layoutMode: state.layoutMode,
-          fillSplit: state.fillSplit,
-          notifyLive: state.notifyLive,
-          mining: state.mining,
-        }),
-      );
-    } catch {
-      /* storage full or unavailable */
-    }
-  }, 300);
+  saveTimer = setTimeout(writeState, SAVE_DELAY_MS);
+}
+
+function writeState() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        channels: state.channels,
+        live: [...state.liveSet],
+        focus: state.focus,
+        viewSize: state.viewSize,
+        focusGroup: state.focusGroup,
+        lru: state.lru,
+        lastFocus: state.lastFocus,
+        sidebarCollapsed: state.sidebarCollapsed,
+        layoutMode: state.layoutMode,
+        fillSplit: state.fillSplit,
+        notifyLive: state.notifyLive,
+        mining: state.mining,
+      }),
+    );
+  } catch {
+    /* storage full or unavailable */
+  }
 }
 
 function isValidChannelName(name) {
@@ -574,21 +582,33 @@ function hideImportModal() {
 // ═══════════════════════════════════════════════════════════════════
 
 let isLoggedIn = false;
+let isLoginExpired = false;
 
-/** Ask the host whether a Twitch login exists and label the button accordingly. */
+/** Ask the host whether a Twitch login exists and show the matching buttons. */
 async function refreshLoginState() {
   try {
     const response = await fetch('/api/auth');
     if (!response.ok) return;
 
-    ({ loggedIn: isLoggedIn } = await response.json());
+    ({ loggedIn: isLoggedIn, expired: isLoginExpired } = await response.json());
   } catch {
     return;
   }
 
-  dom.twitchLogin.textContent = isLoggedIn ? 'Twitch logout' : 'Twitch login';
-  dom.twitchLogin.title = isLoggedIn ? 'Log out of Twitch' : 'Log in with your Twitch account';
+  syncLoginButtons();
   publishChatState();
+}
+
+/** Either login or logout is offered — both when the login expired. */
+function syncLoginButtons() {
+  dom.twitchLogin.classList.toggle('hidden', isLoggedIn);
+  dom.twitchLogout.classList.toggle('hidden', !isLoggedIn && !isLoginExpired);
+
+  dom.twitchLogin.classList.toggle('is-expired', isLoginExpired);
+  dom.twitchLogin.textContent = isLoginExpired ? 'Login expired' : 'Twitch login';
+  dom.twitchLogin.title = isLoginExpired
+    ? 'Twitch no longer accepts your login, the streams play without it (with ads) — click to log in again'
+    : 'Log in with your Twitch account';
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -809,14 +829,17 @@ function createFollowedStatusRow() {
   return li;
 }
 
-/** Login opens Twitch's login page; logout drops the session and restarts the streams anonymously. */
-async function toggleLogin() {
-  if (!isLoggedIn) {
-    window.open(TWITCH_LOGIN_URL, '_blank');
-    return;
-  }
+function logIn() {
+  window.open(TWITCH_LOGIN_URL, '_blank');
+}
 
-  await fetch('/api/logout', { method: 'POST' });
+/** Drops every Twitch connection — session, follows and channel points — and restarts the streams anonymously. */
+async function logOut() {
+  const response = await fetch('/api/logout', { method: 'POST' });
+  if (!response.ok) return;
+
+  state.mining = false;
+  writeState(); // the reload would drop a delayed save
   location.reload();
 }
 
@@ -2127,7 +2150,8 @@ function bindEvents() {
   // Sidebar toggle
   dom.sidebarToggle.addEventListener('click', toggleSidebar);
   dom.sidebarClose.addEventListener('click', toggleSidebar);
-  dom.twitchLogin.addEventListener('click', toggleLogin);
+  dom.twitchLogin.addEventListener('click', logIn);
+  dom.twitchLogout.addEventListener('click', logOut);
   dom.chatBtn.addEventListener('click', openChat);
   chatSync.addEventListener('message', ({ data }) => {
     if (data?.type === CHAT_SYNC_TYPES.hello) publishChatState({ force: true });

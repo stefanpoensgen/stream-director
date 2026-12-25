@@ -118,7 +118,7 @@ internal sealed class MainForm : Form
             if (!_isDev && !args.ContextMenuTarget.IsEditable) args.Handled = true;
         };
 
-        _session = new TwitchSession(core.CookieManager);
+        _session = new TwitchSession(core.CookieManager, _twitch);
         _requestHandler = new AppRequestHandler(environment, _twitch, _session, _follows, _pointsMiner);
         core.AddWebResourceRequestedFilter($"{AppRequestHandler.Origin}/*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += _requestHandler.OnWebResourceRequested;

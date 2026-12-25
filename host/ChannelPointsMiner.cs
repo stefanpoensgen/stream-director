@@ -103,14 +103,19 @@ internal sealed class ChannelPointsMiner : IDisposable
     /// <summary>Starts the device code flow; the user confirms on the returned page while this polls in the background.</summary>
     public async Task<(string UserCode, string VerificationUri)> StartConnectAsync()
     {
+        // Registered before the request: a logout meanwhile must end this attempt too
+        _pendingConnect?.Cancel();
+        var attempt = new CancellationTokenSource();
+        _pendingConnect = attempt;
+        _pendingCode = null;
+
         var (status, device) = await PostFormAsync(DeviceUrl, new() { ["client_id"] = ClientId, ["scopes"] = Scopes });
         if (status != HttpStatusCode.OK) throw new HttpRequestException($"Twitch device login responded {(int)status}");
+        if (_pendingConnect != attempt) throw new InvalidOperationException("Connecting was canceled");
 
-        _pendingConnect?.Cancel();
-        var pending = new CancellationTokenSource(TimeSpan.FromSeconds((int)device["expires_in"]));
-        _pendingConnect = pending;
+        attempt.CancelAfter(TimeSpan.FromSeconds((int)device["expires_in"]));
         _pendingCode = (string)device["user_code"];
-        _ = PollForTokenAsync((string)device["device_code"], (int)device["interval"], pending);
+        _ = PollForTokenAsync((string)device["device_code"], (int)device["interval"], attempt);
 
         return (_pendingCode, (string)device["verification_uri"]);
     }
@@ -118,6 +123,7 @@ internal sealed class ChannelPointsMiner : IDisposable
     public void Disconnect()
     {
         _pendingConnect?.Cancel();
+        _pendingConnect = null;
         _pendingCode = null;
         _login = null;
         lock (_lock) _channels.Clear();

@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.Core;
 
 namespace StreamDirector;
 
-internal sealed class TwitchSession(CoreWebView2CookieManager cookieManager)
+internal sealed class TwitchSession(CoreWebView2CookieManager cookieManager, TwitchClient twitch)
 {
     private const string TwitchUrl = "https://www.twitch.tv";
     private const string AuthCookie = "auth-token";
@@ -19,7 +19,17 @@ internal sealed class TwitchSession(CoreWebView2CookieManager cookieManager)
         return cookies.FirstOrDefault(cookie => cookie.Name == AuthCookie)?.Value;
     }
 
-    public async Task<bool> IsLoggedInAsync() => await GetAuthTokenAsync() is not null;
+    /// <summary>A login Twitch accepts — an expired one leaves its cookie behind.</summary>
+    public async Task<bool> IsLoggedInAsync() => (await GetLoginStateAsync()).IsLoggedIn;
+
+    public async Task<(bool IsLoggedIn, bool IsExpired)> GetLoginStateAsync()
+    {
+        if (await GetAuthTokenAsync() is not { } token) return (false, false);
+
+        var isRejected = twitch.IsRejected(token);
+
+        return (!isRejected, isRejected);
+    }
 
     /// <summary>Removes all twitch.tv cookies — the auth token alone would leave a half-logged-in session.</summary>
     public async Task LogoutAsync()

@@ -22,7 +22,6 @@ internal enum PlaylistStatus
     Forbidden, // live, but not playable (subscriber-only, geo-blocked)
 }
 
-/// <summary>Twitch rejected the auth token (expired or revoked) — unlike a network error, retrying will not help.</summary>
 /// <summary>A live stream as a "minute-watched" event names it.</summary>
 internal sealed class StreamForWatchTime(string channelId, string broadcastId, string? gameId, string? gameName)
 {
@@ -32,6 +31,7 @@ internal sealed class StreamForWatchTime(string channelId, string broadcastId, s
     public string? GameName { get; } = gameName;
 }
 
+/// <summary>Twitch rejected the auth token (expired or revoked) — unlike a network error, retrying will not help.</summary>
 internal sealed class TwitchUnauthorizedException() : HttpRequestException("Twitch rejected the login (401)");
 
 internal sealed class TwitchClient
@@ -94,6 +94,12 @@ internal sealed class TwitchClient
     private List<object>? _globalBadges;
     private (List<object> Cheermotes, List<object> Colors)? _globalCheer;
 
+    // The auth token Twitch last answered with 401
+    private string? _rejectedAuthToken;
+
+    /// <summary>Whether Twitch rejected this auth token (expired or revoked) when it was last used.</summary>
+    public bool IsRejected(string authToken) => authToken == _rejectedAuthToken;
+
     public static bool IsValidChannelName(string name) => ChannelNamePattern.IsMatch(name);
 
     /// <summary>
@@ -144,34 +150,42 @@ internal sealed class TwitchClient
 
         try
         {
-            var ids = string.Join(", ", channelIds.Select(id => $"\"{id}\""));
-            var data = await GqlAsync(new { query = $"query {{ guestStarChannelCollaboration(options: {{ channelIDs: [{ids}] }}) {{ {LiveWithFields} }} }}" });
-
-            foreach (var collaboration in (data["guestStarChannelCollaboration"] as ICollection ?? Array.Empty<object>()).Cast<IDictionary>())
+            for (var start = 0; start < channelIds.Count; start += UserBatchSize)
             {
-                if ((collaboration["session"] as IDictionary)?["guests"] is not ICollection guests) continue;
+                var ids = string.Join(", ", channelIds.Skip(start).Take(UserBatchSize).Select(id => $"\"{id}\""));
+                var data = await GqlAsync(new { query = $"query {{ guestStarChannelCollaboration(options: {{ channelIDs: [{ids}] }}) {{ {LiveWithFields} }} }}" });
 
-                var channelId = (string)collaboration["id"];
-                var partners = guests.Cast<IDictionary>()
-                    .Select(guest => guest["user"] as IDictionary)
-                    .Where(user => user is not null && (string)user["id"] != channelId)
-                    .Select(user => new
-                    {
-                        displayName = (string)user!["displayName"],
-                        viewers = (user["stream"] as IDictionary)?["viewersCount"] as int?,
-                    })
-                    .OrderByDescending(partner => partner.viewers ?? -1)
-                    .ToList<object>();
-
-                if (partners.Count > 0) liveWith[channelId] = partners;
+                AddPartners(liveWith, data["guestStarChannelCollaboration"] as ICollection ?? Array.Empty<object>());
             }
         }
-        catch (HttpRequestException error)
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
         {
             Trace.WriteLine($"Loading Stream Together sessions failed: {error.Message}");
         }
 
         return liveWith;
+    }
+
+    private static void AddPartners(Dictionary<string, List<object>> liveWith, ICollection collaborations)
+    {
+        foreach (var collaboration in collaborations.Cast<IDictionary>())
+        {
+            if ((collaboration["session"] as IDictionary)?["guests"] is not ICollection guests) continue;
+
+            var channelId = (string)collaboration["id"];
+            var partners = guests.Cast<IDictionary>()
+                .Select(guest => guest["user"] as IDictionary)
+                .Where(user => user is not null && (string)user["id"] != channelId)
+                .Select(user => new
+                {
+                    displayName = (string)user!["displayName"],
+                    viewers = (user["stream"] as IDictionary)?["viewersCount"] as int?,
+                })
+                .OrderByDescending(partner => partner.viewers ?? -1)
+                .ToList<object>();
+
+            if (partners.Count > 0) liveWith[channelId] = partners;
+        }
     }
 
     /// <summary>The profile image of a channel, or null for unknown channels.</summary>
@@ -436,9 +450,10 @@ internal sealed class TwitchClient
         {
             data = await GqlAsync(body, authToken);
         }
-        catch (HttpRequestException) when (authToken is not null)
+        catch (TwitchUnauthorizedException) when (authToken is not null)
         {
-            // An expired login must not break playback — fall back to anonymous (with ads)
+            // An expired login must not break playback — fall back to anonymous (with ads). Other errors are
+            // Twitch hiccups the player retries: falling back would cost a Turbo user the ad-free stream.
             data = await GqlAsync(body);
         }
 
@@ -458,7 +473,11 @@ internal sealed class TwitchClient
         if (authToken is not null) request.Headers.TryAddWithoutValidation("Authorization", $"OAuth {authToken}");
 
         using var response = await _http.SendAsync(request);
-        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new TwitchUnauthorizedException();
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            if (authToken is not null) _rejectedAuthToken = authToken;
+            throw new TwitchUnauthorizedException();
+        }
         if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Twitch GQL responded {(int)response.StatusCode}");
 
         var result = _json.Deserialize<Dictionary<string, object>>(await response.Content.ReadAsStringAsync());
@@ -468,6 +487,8 @@ internal sealed class TwitchClient
             var path = firstError?["path"] is ICollection segments ? string.Join(".", segments.Cast<object>()) : null;
             throw new HttpRequestException($"Twitch GQL error: {firstError?["message"]}{(path is null ? "" : $" at {path}")}");
         }
+
+        if (authToken is not null && IsRejected(authToken)) _rejectedAuthToken = null; // accepted after all
 
         return (IDictionary)result["data"];
     }

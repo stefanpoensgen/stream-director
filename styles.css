@@ -190,6 +190,15 @@ ul {
   background: var(--twitch-dim);
 }
 
+.twitch-login-btn.hidden {
+  display: none;
+}
+
+.twitch-login-btn.is-expired {
+  color: var(--red);
+  border-color: var(--red);
+}
+
 /* ─── Sidebar ────────────────────────────────────────────────────── */
 .sidebar {
   flex: 0 0 var(--sidebar-w);

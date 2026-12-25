@@ -294,8 +294,12 @@ internal sealed class AppRequestHandler(
         }
     }
 
-    private async Task<CoreWebView2WebResourceResponse> AuthAsync() =>
-        Response(200, _json.Serialize(new { loggedIn = await session.IsLoggedInAsync() }), JsonContentType);
+    private async Task<CoreWebView2WebResourceResponse> AuthAsync()
+    {
+        var (loggedIn, expired) = await session.GetLoginStateAsync();
+
+        return Response(200, _json.Serialize(new { loggedIn, expired }), JsonContentType);
+    }
 
     private async Task<CoreWebView2WebResourceResponse> LogoutAsync(CoreWebView2WebResourceRequest request)
     {
@@ -304,6 +308,7 @@ internal sealed class AppRequestHandler(
 
         await session.LogoutAsync();
         follows.Disconnect();
+        pointsMiner.Disconnect();
 
         return Response(200, _json.Serialize(new { loggedIn = false }), JsonContentType);
     }

@@ -58,13 +58,17 @@ internal sealed class FollowsConnection
     /// <summary>Starts the device code flow; the user confirms on the returned page while this polls in the background.</summary>
     public async Task<(string UserCode, string VerificationUri)> StartConnectAsync()
     {
+        // Registered before the request: a logout meanwhile must end this attempt too
+        _pendingConnect?.Cancel();
+        var attempt = new CancellationTokenSource();
+        _pendingConnect = attempt;
+
         var (status, device) = await PostFormAsync(DeviceUrl, new() { ["client_id"] = ClientId, ["scopes"] = Scope });
         if (status != HttpStatusCode.OK) throw new HttpRequestException($"Twitch device login responded {(int)status}");
+        if (_pendingConnect != attempt) throw new InvalidOperationException("Connecting was canceled");
 
-        _pendingConnect?.Cancel();
-        var pending = new CancellationTokenSource(TimeSpan.FromSeconds((int)device["expires_in"]));
-        _pendingConnect = pending;
-        _ = PollForTokensAsync((string)device["device_code"], (int)device["interval"], pending.Token);
+        attempt.CancelAfter(TimeSpan.FromSeconds((int)device["expires_in"]));
+        _ = PollForTokensAsync((string)device["device_code"], (int)device["interval"], attempt);
 
         return ((string)device["user_code"], (string)device["verification_uri"]);
     }
@@ -72,6 +76,7 @@ internal sealed class FollowsConnection
     public void Disconnect()
     {
         _pendingConnect?.Cancel();
+        _pendingConnect = null;
         _tokens = null;
         _followedLogins = null;
         if (File.Exists(StorePath)) File.Delete(StorePath);
@@ -80,8 +85,10 @@ internal sealed class FollowsConnection
     /// <summary>All followed channels: login, live and — when live — displayName, title, game (the category), viewers and liveWith.</summary>
     public async Task<List<object>> FetchFollowedAsync()
     {
-        var live = (await GetPagesAsync(FollowedStreamsUrl, maxPages: 1))
-            .ToDictionary(stream => (string)stream["user_login"]);
+        // The order is by viewers and changes while paging, so a stream can appear on two pages
+        var live = (await GetPagesAsync(FollowedStreamsUrl, MaxFollowedPages))
+            .GroupBy(stream => (string)stream["user_login"])
+            .ToDictionary(pages => pages.Key, pages => pages.First());
 
         if (_followedLogins is null || DateTime.UtcNow - _followedLoginsFetchedAt > FollowedChannelsMaxAge)
         {
@@ -147,13 +154,13 @@ internal sealed class FollowsConnection
         return await SendAsync(request);
     }
 
-    private async Task PollForTokensAsync(string deviceCode, int intervalSeconds, CancellationToken cancellation)
+    private async Task PollForTokensAsync(string deviceCode, int intervalSeconds, CancellationTokenSource attempt)
     {
         try
         {
             while (true)
             {
-                await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), cancellation);
+                await Task.Delay(TimeSpan.FromSeconds(intervalSeconds), attempt.Token);
 
                 var (status, body) = await PostFormAsync(TokenUrl, new()
                 {
@@ -165,7 +172,10 @@ internal sealed class FollowsConnection
 
                 if (status == HttpStatusCode.OK)
                 {
-                    await StoreAsync(body);
+                    var tokens = await ToTokensAsync(body);
+
+                    // Disconnected or replaced by a new attempt while the requests ran
+                    if (_pendingConnect == attempt) Store(tokens);
                     return;
                 }
 
@@ -199,14 +209,22 @@ internal sealed class FollowsConnection
                 ["refresh_token"] = tokens.RefreshToken,
             });
 
-            if (status != HttpStatusCode.OK)
+            if (_tokens != tokens) throw new InvalidOperationException("Followed channels were disconnected");
+
+            // Refresh tokens expire after 30 days without use or when access is revoked on Twitch
+            if (status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
             {
-                // Refresh tokens expire after 30 days without use or when access is revoked on Twitch
                 Disconnect();
                 throw new HttpRequestException("Twitch connection expired — connect again");
             }
 
-            return await StoreAsync(body, tokens.UserId);
+            // Anything else (429, 5xx) passes — the connection is kept and the next check tries again
+            if (status != HttpStatusCode.OK) throw new HttpRequestException($"Twitch login renewal responded {(int)status}");
+
+            var renewed = await ToTokensAsync(body, tokens.UserId);
+            Store(renewed);
+
+            return renewed;
         }
         finally
         {
@@ -214,24 +232,26 @@ internal sealed class FollowsConnection
         }
     }
 
-    /// <summary>Keeps the new tokens in memory and DPAPI-encrypted on disk (readable only by this Windows user).</summary>
-    private async Task<Tokens> StoreAsync(IDictionary tokenResponse, string? knownUserId = null)
+    private async Task<Tokens> ToTokensAsync(IDictionary tokenResponse, string? knownUserId = null)
     {
         var accessToken = (string)tokenResponse["access_token"];
-        var tokens = new Tokens
+
+        return new Tokens
         {
             AccessToken = accessToken,
             RefreshToken = (string)tokenResponse["refresh_token"],
             ExpiresAt = DateTime.UtcNow.AddSeconds((int)tokenResponse["expires_in"]),
             UserId = knownUserId ?? await FetchUserIdAsync(accessToken),
         };
+    }
 
+    /// <summary>Keeps the new tokens in memory and DPAPI-encrypted on disk (readable only by this Windows user).</summary>
+    private void Store(Tokens tokens)
+    {
         var plain = Encoding.UTF8.GetBytes(_json.Serialize(tokens));
         Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
         File.WriteAllBytes(StorePath, ProtectedData.Protect(plain, null, DataProtectionScope.CurrentUser));
         _tokens = tokens;
-
-        return tokens;
     }
 
     private async Task<string> FetchUserIdAsync(string accessToken)
