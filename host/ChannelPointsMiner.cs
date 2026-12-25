@@ -127,6 +127,9 @@ internal sealed class ChannelPointsMiner : IDisposable
         _pendingCode = null;
         _login = null;
         lock (_lock) _channels.Clear();
+        _dropsCheckedAt = default;
+        _dropsError = null;
+        _claimedDrops = 0;
         if (File.Exists(StorePath)) File.Delete(StorePath);
     }
 
@@ -195,6 +198,10 @@ internal sealed class ChannelPointsMiner : IDisposable
             catch (TaskCanceledException) when (stop.IsCancellationRequested)
             {
                 return;
+            }
+            catch (OperationCanceledException) when (_login is null)
+            {
+                // Logged out in the middle of a cycle — the rest of it is off
             }
             catch (TwitchUnauthorizedException)
             {
@@ -272,6 +279,7 @@ internal sealed class ChannelPointsMiner : IDisposable
         };
         request.Headers.TryAddWithoutValidation("User-Agent", TvUserAgent);
 
+        CancelAfterLogout(login);
         using var response = await _http.SendAsync(request);
         if (response.StatusCode != HttpStatusCode.NoContent)
         {
@@ -321,7 +329,7 @@ internal sealed class ChannelPointsMiner : IDisposable
             _dropsError = await ClaimDropsAsync(login);
             if (_dropsError is null) _dropsCheckedAt = DateTime.UtcNow;
         }
-        catch (Exception error) when (error is not TwitchUnauthorizedException)
+        catch (Exception error) when (error is not TwitchUnauthorizedException && _login == login)
         {
             // Kept apart from the cycle's error, which the next good cycle clears
             Trace.WriteLine($"Claiming drops: {error.Message}");
@@ -391,6 +399,12 @@ internal sealed class ChannelPointsMiner : IDisposable
         return config;
     }
 
+    /// <summary>Nothing more is sent or taken over for an account the user logged out in the meantime.</summary>
+    private void CancelAfterLogout(Login login)
+    {
+        if (_login != login) throw new OperationCanceledException();
+    }
+
     private async Task<IDictionary> GqlAsync(Login login, object body, bool withSessionCookie = false)
     {
         var config = await GetSiteConfigAsync();
@@ -406,7 +420,9 @@ internal sealed class ChannelPointsMiner : IDisposable
         request.Headers.TryAddWithoutValidation("User-Agent", TvUserAgent);
         if (withSessionCookie) request.Headers.Add("Cookie", $"auth-token={login.AccessToken}; persistent={login.UserId}");
 
+        CancelAfterLogout(login);
         using var response = await _http.SendAsync(request);
+        CancelAfterLogout(login);
         if (response.StatusCode == HttpStatusCode.Unauthorized) throw new TwitchUnauthorizedException();
         if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Twitch GQL responded {(int)response.StatusCode}");
 
